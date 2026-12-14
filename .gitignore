@@ -1,0 +1,36 @@
+# Secrets
+.env
+.env.*
+!.env.example
+*.key
+*_token
+hf_token*
+
+# Weights, data, large artifacts (live on HF Hub, not git)
+*.safetensors
+*.gguf
+*.bin
+*.pt
+*.ckpt
+checkpoints/
+outputs/
+wandb/
+data/raw/
+data/interim/
+*.parquet
+*.arrow
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# Node
+node_modules/
+.next/
+dist/
+
+# OS
+.DS_Store

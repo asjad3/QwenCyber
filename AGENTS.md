@@ -1,0 +1,49 @@
+# AGENTS.md: briefing for AI agents
+
+You are picking up **QwenCyber**: a 4B pentesting and cybersecurity assistant made by abliterating Qwen3.5-4B, fine-tuning it on curated security data using free GPUs, and shipping it behind a chat UI plus an agent interface. Read this file, then [`docs/PLAN.md`](docs/PLAN.md), then the phase doc for your task.
+
+## Ground truth
+
+- **Base model:** [`Qwen/Qwen3.5-4B`](https://huggingface.co/Qwen/Qwen3.5-4B). It has a hybrid architecture (Gated DeltaNet + gated attention, 32 layers) and is tagged image-text-to-text on HF. Before writing loading code, **check the model card** for the correct `transformers` class, the minimum `transformers` version and the chat template. Don't rely on what you remember about Qwen2.5/Qwen3.
+- **Compute:** free tier only. That means Google Colab (T4 16 GB, session limits vary) or Kaggle (T4 x2 or P100, about 30 GPU-h/week). Every notebook must run end-to-end on a single **16 GB T4** and save checkpoints to Drive or HF Hub, because sessions can die at any time.
+- **Data agent:** Claude Fable (`claude-fable-5-2`) finds, filters and synthesizes training data. See [`docs/02-datasets.md`](docs/02-datasets.md).
+- **Artifacts:** weights and datasets go to **private** Hugging Face repos (under the team's HF account, TBD) and never into git. Git holds code, configs, notebooks and docs only.
+
+## Phase ownership and status
+
+Keep this table updated when you start or finish something.
+
+| Phase | Doc | Status | Owner |
+|---|---|---|---|
+| 0. Repo + planning | this repo | ✅ done | asjad3 |
+| 1. Abliteration | `docs/01-abliteration.md` | ⬜ todo | — |
+| 2. Dataset | `docs/02-datasets.md` | ⬜ todo | — |
+| 3. Fine-tune | `docs/03-finetuning.md` | ⬜ todo | — |
+| 4. Eval | `docs/05-evaluation.md` | ⬜ todo | — |
+| 5. Interface + agent | `docs/04-interface.md` | ⬜ todo | — |
+
+Phases 1 and 2 can run **in parallel**. Phase 3 needs both.
+
+## Planned layout (create as you go)
+
+```
+abliteration/      notebooks + scripts for refusal-direction removal
+data/
+  sources.yaml     every source: URL, license, size, status
+  scripts/         scrapers, converters, dedup, filters
+  synth/           Fable prompts + generation scripts
+  README.md        dataset card (mirrors the HF dataset card)
+finetune/          Colab/Kaggle notebooks, training configs
+eval/              eval harness, prompts, results/*.json
+app/               QwenCyber UI + agent harness (see docs/04-interface.md)
+docs/              planning docs (this folder)
+```
+
+## Working rules
+
+1. **Update the docs as you work.** If a decision changes, edit the relevant `docs/*.md` and add a dated line to the *Decision log* in `docs/PLAN.md`. Tick items in `TASKS.md`.
+2. **Verify, don't assume.** Model classes, library support for Qwen3.5 (Unsloth, Heretic, llama.cpp), dataset names and licenses all move fast. Check the source before depending on it, and record what you checked.
+3. **Licenses matter.** Log every data source's license in `data/sources.yaml`. Leave out anything with unclear or non-commercial terms unless the team approves it. Don't bulk-scrape copyrighted writeups for redistribution. Summarizing or paraphrasing with attribution, done by the synthesis step, is the default.
+4. **No secrets in git.** HF tokens and API keys go in Colab secrets / `.env` (gitignored).
+5. **Small, reproducible steps.** Each notebook sets seeds, pins library versions in its first cell, and writes its outputs (weights, metrics) to a versioned HF repo.
+6. **Guardrails live in the harness.** The model is uncensored on purpose. Safety comes from the agent layer: scope allowlist, command approval, audit log. See [`docs/RESPONSIBLE_USE.md`](docs/RESPONSIBLE_USE.md). Don't remove those to "make the demo smoother".
