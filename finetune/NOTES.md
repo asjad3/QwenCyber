@@ -14,7 +14,7 @@ Source: <https://huggingface.co/Qwen/Qwen3.5-4B> (model card, `config.json`, `mo
 | Weights | bf16, 2 safetensors shards, 738 tensors |
 | `transformers` class | Model card: `AutoModelForMultimodalLM` + `AutoProcessor`. We use `AutoModelForImageTextToText` (also maps `qwen3_5`, see the local check below) for the PEFT path, and Unsloth's `FastLanguageModel` for the Unsloth path. |
 | Minimum `transformers` | Card: "the latest transformers is required"; Unsloth: "use transformers v5, older versions will not work". We pin **5.18.0** (the newest Unsloth allows). |
-| Chat template | ChatML (`<\|im_start\|>role ... <\|im_end\|>`). With `enable_thinking=False` the generation prompt is `<\|im_start\|>assistant\n<think>\n\n</think>\n\n`. A finished assistant turn after the last user message is always rendered with that same empty think block, so "prompt" is an exact prefix of "prompt + answer", which response-only masking relies on. Checked locally by `prepare_fenrir.py`. |
+| Chat template | ChatML (`<\|im_start\|>role ... <\|im_end\|>`). With `enable_thinking=False` the generation prompt is `<\|im_start\|>assistant\n<think>\n\n</think>\n\n`. A finished assistant turn after the last user message is always rendered with that same empty think block, so "prompt" is an exact prefix of "prompt + answer", which response-only masking relies on. Checked locally by `prepare_cyberstrike.py`. |
 | Thinking mode | The card says Qwen3.5 thinks by default. Unsloth says thinking is **off** by default for 0.8B/2B/4B/9B. We always pass `enable_thinking=False` (non-thinking SFT, as `docs/03-finetuning.md` decided for v1). |
 | Recommended sampling (non-thinking) | temperature 0.7, top_p 0.8, top_k 20, presence_penalty 1.5. Our before/after comparison uses greedy decoding instead, so the two runs are comparable. |
 | Pad / EOS | pad `<\|endoftext\|>`, eos `<\|im_end\|>` |
@@ -114,6 +114,7 @@ Source: llama.cpp `conversion/qwen.py` at build `b13267` (2026-12-14) and releas
 - <https://huggingface.co/Qwen/Qwen3.5-4B>
 - <https://unsloth.ai/docs/models/qwen3.5/fine-tune>
 - <https://unsloth.ai/docs/models/qwen3.5>
-- <https://huggingface.co/datasets/AlicanKiraz0/Cybersecurity-Dataset-Fenrir-v2.1>
+- <https://huggingface.co/datasets/oyildirim/cyberstrike-sft-120k> (training data; Apache-2.0, ungated)
+- <https://huggingface.co/datasets/AlicanKiraz0/Cybersecurity-Dataset-Fenrir-v2.1> (rejected, see `data/sources.yaml`)
 - PyPI JSON for every package above (requires_dist)
 - <https://github.com/ggml-org/llama.cpp/blob/b13267/conversion/qwen.py>, `convert_hf_to_gguf.py` (`--no-mtp`), release `b13267` assets

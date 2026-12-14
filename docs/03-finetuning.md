@@ -2,8 +2,8 @@
 
 **Goal:** QLoRA-fine-tune the **abliterated** Qwen3.5-4B on `qwencyber-sft` in a single ~1–2 h free-GPU session, then merge and export GGUF quants.
 
-> **Current status (2026-12-14):** the first runs use the **stock** `Qwen/Qwen3.5-4B` and the **Fenrir v2.1** subset
-> (`data/scripts/prepare_fenrir.py`), on **Kaggle**. The base model is one config value (`base_model`), so switching to
+> **Current status (2026-12-14):** the first runs use the **stock** `Qwen/Qwen3.5-4B` and the **CyberStrike** subset
+> (`data/scripts/prepare_cyberstrike.py`), on **Kaggle**. The base model is one config value (`base_model`), so switching to
 > `qwencyber-4b-abliterated` later needs no code change. What was verified and the pinned versions are in
 > [`finetune/NOTES.md`](../finetune/NOTES.md).
 
@@ -11,7 +11,7 @@
 
 | File | What it does |
 |---|---|
-| `finetune/kaggle_prepare_data.ipynb` | Runs `prepare_fenrir.py` on Kaggle (CPU) and pushes train/eval/smoke JSONL to a private HF dataset |
+| `finetune/kaggle_prepare_data.ipynb` | Runs `prepare_cyberstrike.py` on Kaggle (CPU) and pushes train/eval/smoke JSONL to a private HF dataset |
 | `finetune/train_kaggle.ipynb` | QLoRA training: pinned installs, HF login from Kaggle Secrets, one config cell, checkpoints to HF + auto-resume, loss plot, before/after comparison, adapter push |
 | `finetune/kaggle_merge_export.ipynb` | Merges the adapter into the fp16 base, pushes it, converts to GGUF Q4_K_M with llama.cpp |
 | `finetune/configs/run{1,2,3}.yaml` | The three team configs (single source of truth) |
