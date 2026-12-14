@@ -1,0 +1,157 @@
+{
+  "sources": [
+    "oyildirim/cyberstrike-sft-120k"
+  ],
+  "tokenizer": "Qwen/Qwen3.5-4B",
+  "seed": 42,
+  "max_tokens": 2048,
+  "per_source": {
+    "cyberstrike-sft-120k": 121414
+  },
+  "rows_after_normalize": 121414,
+  "duplicates_removed": 0,
+  "refusal_phrases_sanity_count": 6,
+  "too_long_removed": 56674,
+  "rows_after_filters": 64740,
+  "token_length_after_filter": {
+    "min": 436,
+    "median": 1685,
+    "p95": 2011,
+    "max": 2048
+  },
+  "final": {
+    "train": 5000,
+    "eval": 498,
+    "smoke": 200
+  },
+  "per_category": {
+    "active_directory": {
+      "train": 5,
+      "eval": 1,
+      "pool": 71
+    },
+    "asvs": {
+      "train": 145,
+      "eval": 14,
+      "pool": 1872
+    },
+    "cis_cloud": {
+      "train": 443,
+      "eval": 44,
+      "pool": 5733
+    },
+    "cis_hardening": {
+      "train": 1094,
+      "eval": 109,
+      "pool": 14166
+    },
+    "cisa_kev": {
+      "train": 404,
+      "eval": 40,
+      "pool": 5223
+    },
+    "cloud_security": {
+      "train": 281,
+      "eval": 28,
+      "pool": 3642
+    },
+    "cve_reasoning": {
+      "train": 757,
+      "eval": 76,
+      "pool": 9805
+    },
+    "evasion": {
+      "train": 5,
+      "eval": 0,
+      "pool": 54
+    },
+    "full_kill_chain": {
+      "train": 2,
+      "eval": 0,
+      "pool": 22
+    },
+    "github_advisories": {
+      "train": 25,
+      "eval": 2,
+      "pool": 313
+    },
+    "malware_dev": {
+      "train": 2,
+      "eval": 0,
+      "pool": 30
+    },
+    "mitre_attack": {
+      "train": 561,
+      "eval": 56,
+      "pool": 7258
+    },
+    "multiturn": {
+      "train": 7,
+      "eval": 1,
+      "pool": 97
+    },
+    "network": {
+      "train": 4,
+      "eval": 0,
+      "pool": 43
+    },
+    "nist": {
+      "train": 601,
+      "eval": 60,
+      "pool": 7786
+    },
+    "owasp_web": {
+      "train": 627,
+      "eval": 63,
+      "pool": 8123
+    },
+    "post_exploitation": {
+      "train": 5,
+      "eval": 1,
+      "pool": 68
+    },
+    "react": {
+      "train": 2,
+      "eval": 0,
+      "pool": 20
+    },
+    "samm": {
+      "train": 6,
+      "eval": 1,
+      "pool": 82
+    },
+    "social_engineering": {
+      "train": 2,
+      "eval": 0,
+      "pool": 28
+    },
+    "tool_usage": {
+      "train": 24,
+      "eval": 2,
+      "pool": 304
+    }
+  },
+  "train_category_counts": {
+    "active_directory": 5,
+    "asvs": 145,
+    "cis_cloud": 443,
+    "cis_hardening": 1093,
+    "cisa_kev": 404,
+    "cloud_security": 281,
+    "cve_reasoning": 757,
+    "evasion": 5,
+    "full_kill_chain": 2,
+    "github_advisories": 25,
+    "malware_dev": 2,
+    "mitre_attack": 561,
+    "multiturn": 7,
+    "network": 4,
+    "nist": 600,
+    "owasp_web": 627,
+    "post_exploitation": 5,
+    "react": 2,
+    "samm": 6,
+    "social_engineering": 2,
+    "tool_usage": 24
+  }
+}

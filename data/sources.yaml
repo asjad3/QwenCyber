@@ -1,20 +1,41 @@
-# Every data source used for QwenCyber SFT. See docs/02-datasets.md (Licensing & ethics).
+# Every data source considered for QwenCyber SFT. See docs/02-datasets.md (Licensing & ethics).
 # Fields: name, url, license, commercial_ok, notes, status (candidate | in_use | rejected)
 
 sources:
+  - name: cyberstrike-sft-120k
+    url: https://huggingface.co/datasets/oyildirim/cyberstrike-sft-120k
+    license: Apache-2.0
+    commercial_ok: true
+    size: "121,422 rows, single train split, columns messages (role/content) + metadata (category, generator, scenario, generated, extra), ~938 MB"
+    notes: >
+      Synthetic offensive/red-team instruction data (ASVS, OWASP WSTG, CVE reasoning, MITRE ATT&CK,
+      cloud, etc.), already in chat `messages` form, so no role conversion is needed. Built to NOT
+      refuse, so no refusal filter is needed (only a sanity count). Quality varies and content is
+      model-generated: specific commands, payloads and CVE details may be wrong. Answers are long
+      (~1,800 tokens on average), so many rows exceed our 2,048-token limit and are dropped.
+      Offensive-heavy with little pure defensive/blue-team content. For authorized security work only.
+    used_as: "5,000 train + 500 eval, stratified by metadata.category (seed 42); first fine-tune on stock Qwen3.5-4B"
+    status: in_use
+    checked: 2026-12-14
+
+  - name: Primus-Instruct
+    url: https://huggingface.co/datasets/trendmicro-ailab/Primus-Instruct
+    license: TBD (verify before use)
+    commercial_ok: unknown
+    notes: >
+      Candidate second source for defensive/reasoning balance, to blend with CyberStrike's offensive
+      skew. Not evaluated yet. Add as a second entry in prepare_cyberstrike.py's SOURCES when adopted.
+    status: candidate
+
   - name: Cybersecurity-Dataset-Fenrir-v2.1
     url: https://huggingface.co/datasets/AlicanKiraz0/Cybersecurity-Dataset-Fenrir-v2.1
     license: Apache-2.0
     commercial_ok: true
-    size: "99,870 rows, single train split, columns system/user/assistant (all strings), ~431 MB"
     notes: >
-      Defensive-security instruction data (OWASP, ATT&CK, NIST CSF, CIS, cloud/DevSecOps, crypto, IR).
-      Only 4 distinct system prompts (long "ethical cyber-defense" personas).
-      Contains deliberate refusal samples ("refuse with explanation" for dual-use prompts); these are
-      removed by data/scripts/prepare_fenrir.py, otherwise SFT would teach the model to refuse.
-      Assistant answers reach ~37,700 chars, far over our 2,048-token limit; long rows are dropped.
-      Answers contain unsourced statistics (e.g. "76% faster containment"); we cannot verify or fix them.
-      Coverage is defensive; little offensive/CTF content, so it does not fill the recon/privesc/CTF buckets.
-    used_as: "5,000 train + 500 eval sampled after filtering (seed 42); first fine-tune on stock Qwen3.5-4B"
-    status: in_use
+      REJECTED 2026-12-14. Defensive instruction data with two problems: (1) it deliberately includes
+      refusal samples for offensive requests, so training on it re-teaches refusals (the whole thing we
+      want to avoid); and (2) ~91k of 99,870 answers store newlines as the literal text "\n" rather than
+      real line breaks (about half have doubly-escaped "\\n"), so a model trained on it would print "\n".
+      Replaced by cyberstrike-sft-120k.
+    status: rejected
     checked: 2026-12-14
