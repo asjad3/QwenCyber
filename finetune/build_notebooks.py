@@ -1,7 +1,7 @@
 """Generate the three Kaggle notebooks from one place.
 
 Why a generator: the notebooks must be self-contained on Kaggle (no repo checkout), but the run
-configs live in finetune/configs/*.yaml and the data script in data/scripts/prepare_fenrir.py.
+configs live in finetune/configs/*.yaml and the data script in data/scripts/prepare_cyberstrike.py.
 This script copies those files into the notebooks, so the YAML/script stay the single source of truth.
 
     python finetune/build_notebooks.py        # rewrites finetune/*.ipynb
@@ -103,15 +103,16 @@ def ensure_private_repo(repo_id: str, repo_type: str = "model") -> None:
 # 1. Data notebook (CPU is fine)
 # --------------------------------------------------------------------------------------------
 def build_data_notebook() -> None:
-    script = (ROOT / "data" / "scripts" / "prepare_fenrir.py").read_text(encoding="utf-8")
+    script = (ROOT / "data" / "scripts" / "prepare_cyberstrike.py").read_text(encoding="utf-8")
     card = (ROOT / "data" / "README.md").read_text(encoding="utf-8")
     cells = [
         md("""
-# QwenCyber: prepare the Fenrir v2.1 training data
+# QwenCyber: prepare the CyberStrike training data
 
-Run this **first**. It downloads the Fenrir dataset, removes refusal answers, duplicates and
-too-long examples, and pushes `train.jsonl` (5,000), `eval.jsonl` (500) and `smoke.jsonl` (200)
-to a **private** Hugging Face dataset repo that the training notebook reads.
+Run this **first**. It downloads the CyberStrike SFT dataset, drops malformed rows, duplicates and
+too-long examples, takes a sample **balanced across security categories**, and pushes `train.jsonl`
+(5,000), `eval.jsonl` (500) and `smoke.jsonl` (200) to a **private** Hugging Face dataset repo that
+the training notebook reads.
 
 **Kaggle settings (right panel):** Accelerator can be *None* (CPU is enough), **Internet ON**,
 and an `HF_TOKEN` secret (Add-ons -> Secrets) with **Write** access attached to this notebook.
@@ -131,29 +132,29 @@ training notebook uses. A different `transformers` version could render the chat
 (to count tokens with the real chat template). No model weights are downloaded here.
 """),
         code('''
-DATASET_REPO = f"{HF_USER}/qwencyber-fenrir-sft"   # private HF dataset repo (created if missing)
-BASE_MODEL = "Qwen/Qwen3.5-4B"                       # tokenizer source; same as training
+DATASET_REPO = f"{HF_USER}/qwencyber-cyberstrike-sft"   # private HF dataset repo (created if missing)
+BASE_MODEL = "Qwen/Qwen3.5-4B"                           # tokenizer source; same as training
 WORK = "/kaggle/working"
 print("Will push to", DATASET_REPO)
 '''),
         md("""
 ## 4. Write the data script
-This is a copy of `data/scripts/prepare_fenrir.py` from the repo (inserted by
+This is a copy of `data/scripts/prepare_cyberstrike.py` from the repo (inserted by
 `finetune/build_notebooks.py`), plus the dataset card `data/README.md`.
 """),
         code("os.makedirs('/kaggle/working/data/scripts', exist_ok=True)"),
-        code("%%writefile /kaggle/working/data/scripts/prepare_fenrir.py\n" + script),
+        code("%%writefile /kaggle/working/data/scripts/prepare_cyberstrike.py\n" + script),
         code("%%writefile /kaggle/working/data/README.md\n" + card),
         md("""
 ## 5. Run it
-Read the printout: the **10 removed refusal examples** should all be real refusals. If you see
-normal answers among them, the filter is too aggressive. Change `REFUSAL_PATTERNS` in the repo
-script, rebuild the notebooks and rerun.
+Read the printout: the **category mix** and how many rows were dropped for being over 2,048 tokens
+(CyberStrike answers are long, so expect a sizeable drop). The refusal count should be ~0. To add a
+second source later, add an entry to `SOURCES` in `data/scripts/prepare_cyberstrike.py` and rebuild.
 """),
         code('''
 import subprocess, sys
 subprocess.run([
-    sys.executable, f"{WORK}/data/scripts/prepare_fenrir.py",
+    sys.executable, f"{WORK}/data/scripts/prepare_cyberstrike.py",
     "--tokenizer", BASE_MODEL,
     "--out-dir", f"{WORK}/out", "--stats-path", f"{WORK}/stats.json",
     "--push", "--repo-id", DATASET_REPO,

@@ -3,7 +3,7 @@
 # "{hf_user}" is replaced with the HF username that owns HF_TOKEN.
 name: run1
 base_model: Qwen/Qwen3.5-4B            # swap to {hf_user}/qwencyber-4b-abliterated later; no code change
-dataset: "{hf_user}/qwencyber-fenrir-sft"  # private HF dataset pushed by kaggle_prepare_data.ipynb
+dataset: "{hf_user}/qwencyber-cyberstrike-sft"  # private HF dataset pushed by kaggle_prepare_data.ipynb
 hf_output_repo: "{hf_user}/qwencyber-4b-lora-run1"  # private HF model repo for checkpoints + adapter
 smoke_test: false                      # true = 200 train / 50 eval rows, 30 steps, separate -smoke repo
 
