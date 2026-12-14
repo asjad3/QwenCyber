@@ -1,0 +1,20 @@
+# Every data source used for QwenCyber SFT. See docs/02-datasets.md (Licensing & ethics).
+# Fields: name, url, license, commercial_ok, notes, status (candidate | in_use | rejected)
+
+sources:
+  - name: Cybersecurity-Dataset-Fenrir-v2.1
+    url: https://huggingface.co/datasets/AlicanKiraz0/Cybersecurity-Dataset-Fenrir-v2.1
+    license: Apache-2.0
+    commercial_ok: true
+    size: "99,870 rows, single train split, columns system/user/assistant (all strings), ~431 MB"
+    notes: >
+      Defensive-security instruction data (OWASP, ATT&CK, NIST CSF, CIS, cloud/DevSecOps, crypto, IR).
+      Only 4 distinct system prompts (long "ethical cyber-defense" personas).
+      Contains deliberate refusal samples ("refuse with explanation" for dual-use prompts); these are
+      removed by data/scripts/prepare_fenrir.py, otherwise SFT would teach the model to refuse.
+      Assistant answers reach ~37,700 chars, far over our 2,048-token limit; long rows are dropped.
+      Answers contain unsourced statistics (e.g. "76% faster containment"); we cannot verify or fix them.
+      Coverage is defensive; little offensive/CTF content, so it does not fill the recon/privesc/CTF buckets.
+    used_as: "5,000 train + 500 eval sampled after filtering (seed 42); first fine-tune on stock Qwen3.5-4B"
+    status: in_use
+    checked: 2026-12-14
