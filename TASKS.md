@@ -1,47 +1,45 @@
 # TASKS
 
-Running checklist. Tick items as they land. Keep the phase table in `AGENTS.md` in sync.
+Running checklist, grouped by part (see [`docs/TEAM_SPLIT.md`](docs/TEAM_SPLIT.md)). Tick items as they land. Keep the phase table in `AGENTS.md` in sync.
 
-## Phase 0 — setup
-- [x] Create repo, add collaborators
+## Setup (shared)
+- [x] Create repo, add collaborators (Hamjaster, malisaqib)
 - [x] Write planning docs
-- [ ] Decide HF account/org for private weights + datasets (open question)
-- [ ] Create `.env.example` and Colab secret names once credentials exist
+- [x] Split the project into three parts + API contract
+- [ ] Each owner claims a part in `docs/TEAM_SPLIT.md`
+- [ ] Decide HF account/org for private weights + datasets
+- [ ] Add `.env.example` and Colab secret names once credentials exist
 
-## Phase 1 — abliteration
-- [ ] Confirm `transformers` class + min version + chat template from the Qwen3.5-4B model card
-- [ ] Confirm Heretic supports Qwen3.5's hybrid architecture (else use manual notebook)
-- [ ] Assemble harmful/harmless prompt sets (+100–200 cyber refusal prompts)
-- [ ] Run abliteration, record refusal rate + KL before/after
-- [ ] Quick MMLU/GSM8K regression check
-- [ ] Publish `qwencyber-4b-abliterated` (private HF) + `abliteration/report.md`
+## Part A: AI Architect
+- [ ] A1 Confirm Qwen3.5-4B `transformers` class, min version, chat template
+- [ ] A1 Confirm Heretic / Unsloth / llama.cpp support for the hybrid architecture
+- [ ] A2 Harmful/harmless prompt sets (+100–200 cyber refusal prompts)
+- [ ] A2 Run abliteration; refusal rate + KL before/after; quick MMLU/GSM8K check
+- [ ] A2 Push `qwencyber-4b-abliterated` (private HF) + `abliteration/report.md`
+- [ ] H1 Agent-trace example format sent to Part C
+- [ ] A3 `finetune/train.ipynb` on free T4 with checkpointing; dry run on a data sample
+- [ ] A3 Full run on `qwencyber-sft`; merge; push `qwencyber-4b`
+- [ ] A4 GGUF quants + Ollama smoke test (or note why it's deferred)
+- [ ] H3 Model endpoint (URL, model name, tool format) sent to Part C
+- [ ] A5 Eval harness + judge rubric; results for stock / abliterated / qwencyber
+- [ ] A6 Agent system prompt + tool-call format in `app/server/prompts/`
+- [ ] H5 Eval table + model card text sent to Parts B and C
 
-## Phase 2 — dataset
-- [ ] Fable: discover sources → `data/sources.yaml` (+ licenses)
-- [ ] Converters to `messages` schema
-- [ ] Fable: grounded synthesis for thin buckets
-- [ ] LLM-judge filtering + dedup
-- [ ] Stratified train/eval split (+ held-out hard CTF tasks)
-- [ ] Publish `qwencyber-sft` (private HF) + dataset card + `data/stats.json`
+## Part B: Frontend
+- [ ] B1 Scaffold `app/web/` (Next.js + TS + Tailwind), theme, branding
+- [ ] B2 Mock API server replaying `docs/API_CONTRACT.md` events
+- [ ] B3 Chat mode with streaming, markdown, code copy, conversation list
+- [ ] B4 Engagement setup: scope editor, rules of engagement, authorization attestation
+- [ ] B5 Agent run view: plan, tool timeline, streamed output, approve/reject
+- [ ] B6 Findings list, report export (MD/PDF), audit log viewer
+- [ ] B7 Switch to the real backend; polish; demo screenshots + recording
 
-## Phase 3 — fine-tune
-- [ ] Confirm Unsloth supports Qwen3.5-4B (else TRL+PEFT)
-- [ ] `finetune/train.ipynb` running on free T4, checkpointing
-- [ ] Hyperparameter dry run, then full run (≤ ~90 min)
-- [ ] Merge + push `qwencyber-4b` (private HF)
-- [ ] Confirm llama.cpp supports arch; export GGUF quants (or note deferral)
-- [ ] `finetune/report.md` with curves
-
-## Phase 4 — eval
-- [ ] `eval/` harness + LLM-judge rubric
-- [ ] Run stock / abliterated / qwencyber on all suites
-- [ ] Refusal + MMLU/GSM8K regression numbers
-- [ ] Comparison table in README + `eval/report.md`
-
-## Phase 5 — interface + agent
-- [ ] Model server (Ollama/llama.cpp) exposing OpenAI API
-- [ ] FastAPI agent backend: plan→tool→observe loop
-- [ ] Guardrail middleware: scope allowlist, approval, audit log
-- [ ] Sandboxed tool registry (Docker)
-- [ ] Frontend (Next.js) or Gradio demo
-- [ ] End-to-end demo against an owned vulnerable box + screenshots/recording
+## Part C: Data + Platform
+- [ ] C1 Fable source discovery → `data/sources.yaml` with licenses
+- [ ] C2 Converters to `messages`; Fable grounded synthesis; agent-trace examples
+- [ ] C3 Judge filter, dedup, stratified split; push `qwencyber-sft` + dataset card
+- [ ] H2 Dataset handed to Part A (200-example sample on day 1)
+- [ ] C4 FastAPI backend: `/chat` + agent loop + SSE per API contract (against stock Qwen in Ollama)
+- [ ] C5 Docker sandbox + validated tool registry
+- [ ] C6 Guardrails: scope allowlist, approval gate, audit log, rate caps
+- [ ] C6 `docker-compose.yml` for model + backend + web

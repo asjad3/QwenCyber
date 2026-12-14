@@ -70,3 +70,4 @@ Phases 1 and 2 run in parallel. Phase 5 can start early against the stock model 
 ## Decision log
 
 - **2026-12-14:** Project kicked off. Repo created, planning docs written. Base = Qwen3.5-4B; abliterate → SFT → UI; $0 compute.
+- **2026-12-14:** Work split into three equal parts (A AI Architect, B Frontend, C Data + Platform) with handoff contracts; draft API contract v0 written. See `TEAM_SPLIT.md`.

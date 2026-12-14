@@ -31,6 +31,8 @@ QwenCyber app
 |---|---|
 | [`AGENTS.md`](AGENTS.md) | **Read first.** Briefing and working rules for any AI agent picking this up |
 | [`docs/PLAN.md`](docs/PLAN.md) | Overall goals, phases, timeline, decisions, open questions |
+| [`docs/TEAM_SPLIT.md`](docs/TEAM_SPLIT.md) | **Who does what:** three equal parts (AI Architect, Frontend, Data + Platform), handoffs, day-by-day plan |
+| [`docs/API_CONTRACT.md`](docs/API_CONTRACT.md) | Backend ↔ frontend API and SSE event schema |
 | [`docs/01-abliteration.md`](docs/01-abliteration.md) | How to remove refusals from Qwen3.5-4B |
 | [`docs/02-datasets.md`](docs/02-datasets.md) | Data spec, candidate sources, Fable collection/synthesis workflow |
 | [`docs/03-finetuning.md`](docs/03-finetuning.md) | Free-tier QLoRA recipe (Unsloth / TRL), hyperparameters, export |
@@ -43,6 +45,9 @@ QwenCyber app
 
 - [@asjad3](https://github.com/asjad3)
 - [@Hamjaster](https://github.com/Hamjaster)
+- [@malisaqib](https://github.com/malisaqib)
+
+Roles: **Part A** AI Architect · **Part B** Frontend · **Part C** Data + Platform. Owners are claimed in [`docs/TEAM_SPLIT.md`](docs/TEAM_SPLIT.md).
 
 ## Constraints
 

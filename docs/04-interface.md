@@ -42,7 +42,7 @@ The model is uncensored, so **enforcement lives here, not in the model**:
 2. **Human-in-the-loop:** anything state-changing or exploit-grade requires explicit approval in the UI before execution (configurable; default on).
 3. **Audit log:** append-only log of every prompt, tool call, args, and output, with timestamps, per engagement.
 4. **Engagement consent record:** creating an engagement requires attesting authorization (free-text authorization reference stored with the log).
-5. **Rate/▧resource caps** on scans to avoid DoS-ing a target.
+5. **Rate/resource caps** on scans to avoid DoS-ing a target.
 
 ## Deliverables
 

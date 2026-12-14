@@ -11,18 +11,19 @@ You are picking up **QwenCyber**: a 4B pentesting and cybersecurity assistant ma
 
 ## Phase ownership and status
 
-Keep this table updated when you start or finish something.
+The work is split into three parts with one owner each: **A = AI Architect, B = Frontend, C = Data + Platform**. See [`docs/TEAM_SPLIT.md`](docs/TEAM_SPLIT.md) for deliverables, handoff contracts and the day-by-day plan. **Find out which part your task belongs to and stay in that part's folders.** Keep this table updated when you start or finish something.
 
-| Phase | Doc | Status | Owner |
-|---|---|---|---|
-| 0. Repo + planning | this repo | ✅ done | asjad3 |
-| 1. Abliteration | `docs/01-abliteration.md` | ⬜ todo | — |
-| 2. Dataset | `docs/02-datasets.md` | ⬜ todo | — |
-| 3. Fine-tune | `docs/03-finetuning.md` | ⬜ todo | — |
-| 4. Eval | `docs/05-evaluation.md` | ⬜ todo | — |
-| 5. Interface + agent | `docs/04-interface.md` | ⬜ todo | — |
+| Phase | Doc | Part | Status | Owner |
+|---|---|---|---|---|
+| 0. Repo + planning | this repo | — | ✅ done | asjad3 |
+| 1. Abliteration | `docs/01-abliteration.md` | A | ⬜ todo | _TBD_ |
+| 2. Dataset | `docs/02-datasets.md` | C | ⬜ todo | _TBD_ |
+| 3. Fine-tune | `docs/03-finetuning.md` | A | ⬜ todo | _TBD_ |
+| 4. Eval | `docs/05-evaluation.md` | A | ⬜ todo | _TBD_ |
+| 5a. Interface (UI) | `docs/04-interface.md`, `docs/API_CONTRACT.md` | B | ⬜ todo | _TBD_ |
+| 5b. Agent backend + sandbox + guardrails | `docs/04-interface.md`, `docs/API_CONTRACT.md` | C | ⬜ todo | _TBD_ |
 
-Phases 1 and 2 can run **in parallel**. Phase 3 needs both.
+Phases 1 and 2 can run **in parallel**. Phase 3 needs both. Parts B and C share the API contract, so the frontend can be built against a mock from day 1.
 
 ## Planned layout (create as you go)
 
