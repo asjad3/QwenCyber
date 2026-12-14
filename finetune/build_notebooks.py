@@ -281,6 +281,7 @@ except Exception as err:
         code(f'''
 RUN = "run1"          # run1 | run2 | run3
 SMOKE_TEST = True     # True: quick test. False: the real run (use Save & Run All)
+MERGE_AND_EXPORT = True  # on the real run, also merge the adapter + export GGUF in this same Commit (skipped during smoke)
 OVERRIDES = {{}}        # e.g. {{"backend": "peft", "per_device_batch_size": 1, "gradient_accumulation_steps": 8}}
 
 import yaml
@@ -686,6 +687,117 @@ api.upload_folder(folder_path=f"{OUT_DIR}/reports", path_in_repo="reports", repo
                   commit_message=f"{RUN}: loss plot, metrics, before/after comparison")
 print("Adapter + reports: https://huggingface.co/" + cfg["hf_output_repo"])
 print("Library versions used:\\n" + open(f"{OUT_DIR}/reports/requirements.lock").read())
+'''),
+        md("""
+## Cell 12: merge the adapter into the base (fp16) and push
+Runs only on the **real** run (`SMOKE_TEST = False` and `MERGE_AND_EXPORT = True`), so one
+**Save & Run All (Commit)** does train -> merge -> export with no second notebook.
+
+We first **free the training model from the GPU**, then load a clean fp16 copy of the base **on the
+CPU** and fold the adapter in (`merge_and_unload`). Merging on CPU avoids running out of the T4's
+16 GB. We check the adapter's layer names match and that its trained weights aren't all zero, so a
+silent mismatch can't publish a model that's really just the stock one.
+"""),
+        code('''
+if not cfg["smoke_test"] and MERGE_AND_EXPORT:
+    import gc
+    from transformers import AutoModelForImageTextToText, AutoProcessor
+    from peft import PeftModel
+    from safetensors.torch import load_file, save_file
+
+    MERGED_REPO = f"{HF_USER}/qwencyber-4b"
+    MERGED_DIR = f"{OUT_DIR}/merged"
+    ensure_private_repo(MERGED_REPO)
+
+    # free the trained model + optimizer from the GPU before loading the fp16 base
+    try:
+        del trainer
+    except NameError:
+        pass
+    model = None
+    gc.collect(); torch.cuda.empty_cache()
+    print(f"GPU after freeing training: {torch.cuda.memory_allocated() / 1e9:.2f} GB allocated")
+
+    base = AutoModelForImageTextToText.from_pretrained(
+        cfg["base_model"], dtype=torch.float16, device_map="cpu", token=HF_TOKEN)
+    module_names = {n for n, _ in base.named_modules()}
+    weights = load_file(f"{adapter_dir}/adapter_model.safetensors")
+
+    def _module_of(key):  # "base_model.model.X.lora_A.weight" -> "X"
+        return key.removeprefix("base_model.model.").split(".lora_")[0]
+
+    missing = [k for k in weights if _module_of(k) not in module_names]
+    if missing:  # Unsloth may save a text-only layout; remap to the full-model one
+        fixed = {k.replace("base_model.model.model.layers.",
+                           "base_model.model.model.language_model.layers."): v for k, v in weights.items()}
+        still = [k for k in fixed if _module_of(k) not in module_names]
+        if still:
+            raise RuntimeError(f"Adapter names don't match the base model, e.g. {still[:3]}")
+        save_file(fixed, f"{adapter_dir}/adapter_model.safetensors")
+        print(f"Remapped {len(missing)} adapter keys to the full-model layout.")
+
+    merge_model = PeftModel.from_pretrained(base, adapter_dir)
+    loaded = sum(int(p.abs().sum() > 0) for n, p in merge_model.named_parameters() if "lora_B" in n)
+    print(f"LoRA B matrices with trained (non-zero) values: {loaded}")
+    assert loaded > 0, "adapter did not load (all LoRA B are zero); not publishing this merge"
+    merged = merge_model.merge_and_unload()
+    merged.save_pretrained(MERGED_DIR, safe_serialization=True, max_shard_size="2GB")
+    AutoProcessor.from_pretrained(cfg["base_model"], token=HF_TOKEN).save_pretrained(MERGED_DIR)
+    api.upload_folder(folder_path=MERGED_DIR, repo_id=MERGED_REPO, commit_message=f"{RUN}: merged fp16")
+    print("Merged model: https://huggingface.co/" + MERGED_REPO)
+    del base, merge_model, merged, weights
+    gc.collect(); torch.cuda.empty_cache()
+else:
+    print("Skipping merge (smoke test, or MERGE_AND_EXPORT = False).")
+'''),
+        md("""
+## Cell 13: export GGUF (Q4_K_M) with llama.cpp
+GGUF is the single-file format that runs on laptops. This is the **least-certain step** because
+Qwen3.5 is new, so it's wrapped in `try/except`: if it fails, the merged fp16 model above is still
+published and usable (serve it with vLLM or `llama-server`). We pass `--no-mtp` because the merged
+model drops Qwen3.5's extra prediction head, and we delete the fp16 copy after conversion to save disk.
+"""),
+        code(f'''
+if not cfg["smoke_test"] and MERGE_AND_EXPORT:
+    import glob, os, shutil, subprocess, sys
+    LLAMA_CPP_TAG = "{LLAMA_CPP_TAG}"   # build with the Qwen3_5 (qwen35) GGUF converter
+    GGUF_REPO = f"{{HF_USER}}/qwencyber-4b-GGUF"
+    GGUF_QUANT = "Q4_K_M"
+
+    def _run(cmd, **kw):
+        print("$", " ".join(cmd)); subprocess.run(cmd, check=True, **kw)
+
+    try:
+        _run(["git", "clone", "--depth", "1", "--branch", LLAMA_CPP_TAG,
+              "https://github.com/ggml-org/llama.cpp", f"{{OUT_DIR}}/llama.cpp"])
+        _run([sys.executable, "-m", "pip", "install", "-q", f"{{OUT_DIR}}/llama.cpp/gguf-py", "sentencepiece", "protobuf"])
+        for d in glob.glob(f"{{OUT_DIR}}/checkpoint-*"):  # free disk before the big files
+            shutil.rmtree(d, ignore_errors=True)
+        f16 = f"{{OUT_DIR}}/qwencyber-4b-f16.gguf"
+        _run([sys.executable, f"{{OUT_DIR}}/llama.cpp/convert_hf_to_gguf.py", MERGED_DIR,
+              "--outtype", "f16", "--no-mtp", "--outfile", f16])
+        shutil.rmtree(MERGED_DIR, ignore_errors=True)  # already on HF; free ~8 GB before quantizing
+
+        tarball = f"llama-{{LLAMA_CPP_TAG}}-bin-ubuntu-x64.tar.gz"
+        _run(["wget", "-q", f"https://github.com/ggml-org/llama.cpp/releases/download/{{LLAMA_CPP_TAG}}/{{tarball}}",
+              "-O", f"{{OUT_DIR}}/{{tarball}}"])
+        os.makedirs(f"{{OUT_DIR}}/llama-bin", exist_ok=True)
+        _run(["tar", "-xzf", f"{{OUT_DIR}}/{{tarball}}", "-C", f"{{OUT_DIR}}/llama-bin"])
+        quantize = glob.glob(f"{{OUT_DIR}}/llama-bin/**/llama-quantize", recursive=True)[0]
+        q = f"{{OUT_DIR}}/qwencyber-4b-{{GGUF_QUANT}}.gguf"
+        _run([quantize, f16, q, GGUF_QUANT])
+        os.remove(f16)
+        print(f"{{q}}: {{os.path.getsize(q) / 1e9:.2f}} GB")
+
+        ensure_private_repo(GGUF_REPO)
+        api.upload_file(path_or_fileobj=q, path_in_repo=os.path.basename(q), repo_id=GGUF_REPO)
+        print("GGUF: https://huggingface.co/" + GGUF_REPO)
+    except Exception:
+        import traceback
+        print("GGUF export FAILED, but the merged fp16 model on HF is fine (serve with vLLM / llama-server):")
+        traceback.print_exc()
+else:
+    print("Skipping GGUF export (smoke test, or MERGE_AND_EXPORT = False).")
 '''),
     ]
     write("train_kaggle.ipynb", cells)
