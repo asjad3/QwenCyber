@@ -1,0 +1,31 @@
+# Fine-tune config run3: Short run, checks whether 2 epochs overfit (M3). See docs/TEAM_SPLIT.md and docs/03-finetuning.md.
+# The notebook embeds these files; rerun finetune/build_notebooks.py after editing.
+# "{hf_user}" is replaced with the HF username that owns HF_TOKEN.
+name: run3
+base_model: Qwen/Qwen3.5-4B            # swap to {hf_user}/qwencyber-4b-abliterated later; no code change
+dataset: "{hf_user}/qwencyber-fenrir-sft"  # private HF dataset pushed by kaggle_prepare_data.ipynb
+hf_output_repo: "{hf_user}/qwencyber-4b-lora-run3"  # private HF model repo for checkpoints + adapter
+smoke_test: false                      # true = 200 train / 50 eval rows, 30 steps, separate -smoke repo
+
+backend: unsloth                       # unsloth | peft (TRL/PEFT/bitsandbytes fallback)
+load_in_4bit: true                     # QLoRA: 4-bit NF4 + double quantization
+max_seq_len: 2048
+
+lora_r: 16
+lora_alpha: 32
+lora_dropout: 0.0
+
+num_epochs: 1
+learning_rate: 2.0e-4
+per_device_batch_size: 2
+gradient_accumulation_steps: 4         # effective batch 8
+lr_scheduler: cosine
+warmup_ratio: 0.05
+optim: adamw_8bit
+fp16: true                             # T4/P100 have no bf16
+seed: 42
+
+save_steps: 50                         # checkpoint to HF every 50 optimizer steps
+eval_steps: 100                        # eval costs ~1 min, so less often than saves
+eval_rows_during_training: 200         # all 500 eval rows are scored once at the end
+logging_steps: 10

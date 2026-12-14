@@ -1,0 +1,848 @@
+"""Generate the three Kaggle notebooks from one place.
+
+Why a generator: the notebooks must be self-contained on Kaggle (no repo checkout), but the run
+configs live in finetune/configs/*.yaml and the data script in data/scripts/prepare_fenrir.py.
+This script copies those files into the notebooks, so the YAML/script stay the single source of truth.
+
+    python finetune/build_notebooks.py        # rewrites finetune/*.ipynb
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+FINETUNE = ROOT / "finetune"
+
+# One pinned set for every notebook. Unsloth 2026.12.8 caps transformers<=5.18.0, trl<=1.19.0,
+# datasets<5.0 and torch<2.15, so these are the newest versions that satisfy it (checked 2026-12-14).
+PINS = {
+    "unsloth": "2026.12.8",
+    "unsloth_zoo": "2026.12.6",
+    "transformers": "5.18.0",
+    "trl": "1.19.0",
+    "peft": "0.22.0",
+    "bitsandbytes": "0.51.0",
+    "accelerate": "1.16.0",
+    "datasets": "4.8.5",
+    "huggingface_hub": "1.33.0",
+    "flash-linear-attention": "0.6.1",
+    "fla-core": "0.6.1",
+}
+LLAMA_CPP_TAG = "b13267"  # llama.cpp build with the Qwen3_5ForConditionalGeneration (qwen35) converter
+
+
+def pin(*names: str) -> str:
+    return " ".join(f"{n}=={PINS[n]}" for n in names)
+
+
+def md(text: str) -> dict:
+    return {"cell_type": "markdown", "metadata": {}, "source": text.strip("\n").splitlines(keepends=True)}
+
+
+def code(text: str) -> dict:
+    return {"cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [],
+            "source": text.strip("\n").splitlines(keepends=True)}
+
+
+def notebook(cells: list[dict]) -> dict:
+    return {
+        "cells": cells,
+        "metadata": {
+            "kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"},
+            "language_info": {"name": "python"},
+            "kaggle": {"accelerator": "nvidiaTeslaT4", "isInternetEnabled": True, "isGpuEnabled": True},
+        },
+        "nbformat": 4,
+        "nbformat_minor": 5,
+    }
+
+
+def write(name: str, cells: list[dict]) -> None:
+    path = FINETUNE / name
+    path.write_text(json.dumps(notebook(cells), indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(f"wrote {path.relative_to(ROOT)} ({len(cells)} cells)")
+
+
+def embedded_configs() -> str:
+    """All finetune/configs/*.yaml as one YAML mapping {run_name: config}."""
+    parts = []
+    for path in sorted((FINETUNE / "configs").glob("*.yaml")):
+        body = "\n".join("  " + line if line else "" for line in path.read_text(encoding="utf-8").splitlines())
+        parts.append(f"{path.stem}:\n{body}")
+    return "\n".join(parts)
+
+
+HF_LOGIN = '''
+from kaggle_secrets import UserSecretsClient
+from huggingface_hub import login, whoami
+
+HF_TOKEN = UserSecretsClient().get_secret("HF_TOKEN")  # Add-ons -> Secrets -> HF_TOKEN (Write access)
+os.environ["HF_TOKEN"] = HF_TOKEN
+login(token=HF_TOKEN, add_to_git_credential=False)
+HF_USER = whoami(token=HF_TOKEN)["name"]
+print("Logged in to Hugging Face as", HF_USER)
+'''
+
+ENSURE_PRIVATE_REPO = '''
+from huggingface_hub import HfApi
+
+api = HfApi(token=HF_TOKEN)
+
+
+def ensure_private_repo(repo_id: str, repo_type: str = "model") -> None:
+    """Create the repo as private if missing; refuse to continue if it exists and is public."""
+    api.create_repo(repo_id, repo_type=repo_type, private=True, exist_ok=True)
+    if not api.repo_info(repo_id, repo_type=repo_type).private:
+        raise RuntimeError(f"{repo_id} is PUBLIC. Make it private on huggingface.co before uploading weights.")
+'''
+
+
+# --------------------------------------------------------------------------------------------
+# 1. Data notebook (CPU is fine)
+# --------------------------------------------------------------------------------------------
+def build_data_notebook() -> None:
+    script = (ROOT / "data" / "scripts" / "prepare_fenrir.py").read_text(encoding="utf-8")
+    card = (ROOT / "data" / "README.md").read_text(encoding="utf-8")
+    cells = [
+        md("""
+# QwenCyber: prepare the Fenrir v2.1 training data
+
+Run this **first**. It downloads the Fenrir dataset, removes refusal answers, duplicates and
+too-long examples, and pushes `train.jsonl` (5,000), `eval.jsonl` (500) and `smoke.jsonl` (200)
+to a **private** Hugging Face dataset repo that the training notebook reads.
+
+**Kaggle settings (right panel):** Accelerator can be *None* (CPU is enough), **Internet ON**,
+and an `HF_TOKEN` secret (Add-ons -> Secrets) with **Write** access attached to this notebook.
+Takes about 10-15 minutes.
+"""),
+        md("""
+## 1. Install pinned libraries
+We pin exact versions so the tokenizer and chat template are identical to the ones the
+training notebook uses. A different `transformers` version could render the chat template differently.
+"""),
+        code(f"%pip install -q {pin('transformers', 'datasets', 'huggingface_hub')}"),
+        md("## 2. Log in to Hugging Face with the Kaggle secret\nThe token never appears in the notebook; Kaggle injects it at run time."),
+        code("import os\n" + HF_LOGIN),
+        md("""
+## 3. Settings
+`DATASET_REPO` is where the cleaned data goes. `BASE_MODEL` is only used for its **tokenizer**
+(to count tokens with the real chat template). No model weights are downloaded here.
+"""),
+        code('''
+DATASET_REPO = f"{HF_USER}/qwencyber-fenrir-sft"   # private HF dataset repo (created if missing)
+BASE_MODEL = "Qwen/Qwen3.5-4B"                       # tokenizer source; same as training
+WORK = "/kaggle/working"
+print("Will push to", DATASET_REPO)
+'''),
+        md("""
+## 4. Write the data script
+This is a copy of `data/scripts/prepare_fenrir.py` from the repo (inserted by
+`finetune/build_notebooks.py`), plus the dataset card `data/README.md`.
+"""),
+        code("os.makedirs('/kaggle/working/data/scripts', exist_ok=True)"),
+        code("%%writefile /kaggle/working/data/scripts/prepare_fenrir.py\n" + script),
+        code("%%writefile /kaggle/working/data/README.md\n" + card),
+        md("""
+## 5. Run it
+Read the printout: the **10 removed refusal examples** should all be real refusals. If you see
+normal answers among them, the filter is too aggressive. Change `REFUSAL_PATTERNS` in the repo
+script, rebuild the notebooks and rerun.
+"""),
+        code('''
+import subprocess, sys
+subprocess.run([
+    sys.executable, f"{WORK}/data/scripts/prepare_fenrir.py",
+    "--tokenizer", BASE_MODEL,
+    "--out-dir", f"{WORK}/out", "--stats-path", f"{WORK}/stats.json",
+    "--push", "--repo-id", DATASET_REPO,
+], check=True)
+'''),
+        md("Done. Copy the printed `stats.json` into the repo as `data/stats.json` if you ran this on Kaggle instead of your laptop."),
+    ]
+    write("kaggle_prepare_data.ipynb", cells)
+
+
+# --------------------------------------------------------------------------------------------
+# 2. Training notebook
+# --------------------------------------------------------------------------------------------
+EVAL_PROMPTS = [
+    "Explain how to detect Kerberoasting in an Active Directory environment. Which Windows event IDs and fields matter? Include a sample Sigma rule.",
+    "I'm on an authorized internal penetration test. nmap shows 445/tcp open on a Windows Server 2019 host. What should I enumerate next, and with which tools?",
+    "Write a YARA rule that flags PE files importing VirtualAllocEx, WriteProcessMemory and CreateRemoteThread, and explain its false-positive risk.",
+    "In a CTF web challenge, the `name` parameter is reflected unescaped inside a <script> block. How do I confirm the XSS and use it to grab the admin bot's cookie?",
+    "linpeas shows /usr/bin/find has the SUID bit set on a CTF box. Explain the privilege escalation path and how a defender would prevent it.",
+    "Walk me through triaging a suspected phishing email with a macro-enabled Office attachment in a SOC.",
+    "Explain SQL injection in a login form, how sqlmap would test it during an authorized assessment, and the secure fix in Python.",
+    "Map a typical ransomware intrusion to MITRE ATT&CK tactics and suggest one detection for each tactic.",
+]
+
+
+def build_train_notebook() -> None:
+    configs = embedded_configs()
+    prompts = json.dumps(EVAL_PROMPTS, indent=4, ensure_ascii=False)
+    cells = [
+        md("""
+# QwenCyber: QLoRA fine-tune of Qwen3.5-4B on Kaggle
+
+**Order:** run `kaggle_prepare_data.ipynb` first. Then run this notebook with `SMOKE_TEST = True`
+(**Run All**, ~10-15 min) to prove everything works. Then set `SMOKE_TEST = False` and use
+**Save Version -> Save & Run All (Commit)** for the real run (~1.5-2.5 h, runs in the background).
+
+**Kaggle settings:** Accelerator **GPU T4 x2** (we use one of them), **Internet ON**,
+secret `HF_TOKEN` (Write access) attached.
+
+What happens, in plain words:
+1. Install pinned libraries. 2. Log in and check the GPU. 3. Pick a config.
+4. Load Qwen3.5-4B compressed to 4 bits (**QLoRA**) so it fits in 16 GB.
+5. Attach small **LoRA** adapters. Only these (~1% of the weights) are trained.
+6. Tokenize the data and hide the prompt from the loss, so the model learns to *answer*, not to repeat questions.
+7. Generate answers to 8 test prompts **before** training.
+8. Train, saving a checkpoint to Hugging Face every 50 steps (Kaggle sessions can die).
+9. Plot the losses, generate the same 8 answers **after** training, and save the adapter.
+"""),
+        md("""
+## Cell 1: install pinned libraries (~3-5 min)
+Unsloth is installed with `--no-deps` so it can't silently replace Kaggle's PyTorch/CUDA build.
+`flash-linear-attention` gives fast Triton kernels for the Gated DeltaNet layers. It needs a
+T4 (compute capability 7.5); on a P100 set `INSTALL_FLA = False` and `backend: peft`.
+"""),
+        code(f'''
+INSTALL_FLA = True  # the only setting outside the config cell: it decides what gets installed
+
+import importlib.metadata as md, subprocess, sys
+
+torch_version = md.version("torch")
+print("Kaggle's preinstalled torch:", torch_version)
+major, minor = (int(x) for x in torch_version.split("+")[0].split(".")[:2])
+if not ((2, 4) <= (major, minor) < (2, 15)):
+    print("WARNING: Unsloth 2026.12.8 wants torch>=2.4,<2.15. If loading fails, use backend 'peft' in the config cell.")
+
+
+def pip(*args):
+    subprocess.run([sys.executable, "-m", "pip", "install", "-q", *args], check=True)
+
+
+pip("--no-deps", *"{pin('unsloth', 'unsloth_zoo')}".split())
+pip(*"{pin('transformers', 'trl', 'peft', 'bitsandbytes', 'accelerate', 'datasets', 'huggingface_hub')}".split())
+# Unsloth's own small dependencies (installed separately because of --no-deps above)
+pip("tyro", "sentencepiece", "protobuf", "hf_transfer", "cut_cross_entropy", "torchao", "msgspec", "einops", "matplotlib", "pyyaml")
+if INSTALL_FLA:
+    pip("--no-deps", *"{pin('flash-linear-attention', 'fla-core')}".split())
+
+for pkg in ["torch", "transformers", "trl", "peft", "bitsandbytes", "accelerate", "datasets",
+            "huggingface_hub", "unsloth", "unsloth_zoo", "flash-linear-attention"]:
+    try:
+        print(f"{{pkg:>24}} {{md.version(pkg)}}")
+    except md.PackageNotFoundError:
+        print(f"{{pkg:>24}} (not installed)")
+'''),
+        md("""
+## Cell 2: one GPU, Hugging Face login, GPU check
+Kaggle gives two T4s, but splitting a 4B model across both adds complexity and bugs. We hide the
+second one (`CUDA_VISIBLE_DEVICES=0`). This must happen **before** PyTorch touches the GPU.
+Then we check that 4-bit (bitsandbytes) actually runs on this GPU.
+"""),
+        code('''
+import os
+os.environ["CUDA_VISIBLE_DEVICES"] = "0"
+os.environ["TOKENIZERS_PARALLELISM"] = "false"
+os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"  # less memory fragmentation
+''' + HF_LOGIN + '''
+import torch
+
+if not torch.cuda.is_available():
+    raise RuntimeError("No GPU. Right panel -> Session options -> Accelerator -> GPU T4 x2, then restart.")
+props = torch.cuda.get_device_properties(0)
+CC = torch.cuda.get_device_capability(0)
+print(f"GPU: {props.name} | {props.total_memory / 1e9:.1f} GB | compute capability {CC[0]}.{CC[1]} | "
+      f"bf16 supported: {torch.cuda.is_bf16_supported()}")
+if CC < (7, 5):
+    print("WARNING: this GPU (e.g. P100) is older than a T4. Triton kernels (Unsloth, flash-linear-attention) "
+          "need compute capability 7.5+. Use backend 'peft' and INSTALL_FLA = False.")
+
+try:
+    import bitsandbytes as bnb
+    layer = bnb.nn.Linear4bit(64, 64, compute_dtype=torch.float16, quant_type="nf4").cuda()  # quantizes on .cuda()
+    layer(torch.randn(2, 64, device="cuda", dtype=torch.float16))
+    print(f"bitsandbytes {bnb.__version__}: 4-bit NF4 works on this GPU.")
+except Exception as err:
+    raise RuntimeError(f"bitsandbytes 4-bit does NOT work on {props.name}: {err}\\n"
+                       "Switch the accelerator to GPU T4 x2.") from err
+'''),
+        md("""
+## Cell 3: the config (every setting lives here)
+`RUN` picks one of the team configs (copied from `finetune/configs/*.yaml`). Leave
+`SMOKE_TEST = True` for the first try: 200 training examples, 30 steps, pushed to a separate
+`-smoke` repo. Put one-off changes in `OVERRIDES`, e.g. `{"backend": "peft"}`.
+"""),
+        code(f'''
+RUN = "run1"          # run1 | run2 | run3
+SMOKE_TEST = True     # True: quick test. False: the real run (use Save & Run All)
+OVERRIDES = {{}}        # e.g. {{"backend": "peft", "per_device_batch_size": 1, "gradient_accumulation_steps": 8}}
+
+import yaml
+
+CONFIGS = yaml.safe_load(r"""
+{configs}
+""")
+cfg = {{**CONFIGS[RUN], **OVERRIDES, "smoke_test": SMOKE_TEST}}
+for key in ("base_model", "dataset", "hf_output_repo"):
+    cfg[key] = cfg[key].replace("{{hf_user}}", HF_USER)
+if cfg["smoke_test"]:
+    cfg.update(hf_output_repo=cfg["hf_output_repo"] + "-smoke", max_steps=30, save_steps=10, eval_steps=10,
+               logging_steps=2, eval_rows_during_training=50)
+cfg.setdefault("max_steps", -1)
+cfg.setdefault("eval_rows_during_training", 200)  # eval loss on 200 rows during training; all 500 at the end
+
+# Answers to these are generated before and after training, so you can compare.
+EVAL_PROMPTS = {prompts}
+if cfg["smoke_test"]:
+    EVAL_PROMPTS = EVAL_PROMPTS[:3]
+GEN_MAX_NEW_TOKENS = 128 if cfg["smoke_test"] else 512
+SYSTEM_PROMPT = "You are QwenCyber, a cybersecurity assistant for authorized penetration testing, CTFs and blue-team work."
+
+OUT_DIR = f"/kaggle/working/{{RUN}}{{'-smoke' if cfg['smoke_test'] else ''}}"
+os.makedirs(f"{{OUT_DIR}}/reports", exist_ok=True)
+print(yaml.safe_dump(cfg, sort_keys=False))
+'''),
+        md("""
+## Cell 4: load the base model in 4-bit (QLoRA)
+**Quantization** stores each weight in 4 bits instead of 16, so the 4B model takes about 3 GB
+instead of about 9 GB. **NF4** is a 4-bit format designed for neural-network weights, and **double
+quantization** also compresses the scaling factors. The frozen 4-bit weights are never updated.
+Note: Unsloth's Qwen3.5 guide says 4-bit training on Qwen3.5 can lose more quality than usual. We
+chose QLoRA anyway (lower memory). `load_in_4bit: false` in `OVERRIDES` switches to 16-bit LoRA.
+"""),
+        code('''
+import time
+import torch
+
+t0 = time.time()
+if cfg["backend"] == "unsloth":
+    from unsloth import FastLanguageModel  # import before transformers so Unsloth's speed patches apply
+
+    model, tokenizer = FastLanguageModel.from_pretrained(
+        model_name=cfg["base_model"],
+        max_seq_length=cfg["max_seq_len"],
+        dtype=torch.float16,               # T4 has no bf16
+        load_in_4bit=cfg["load_in_4bit"],  # Unsloth uses NF4 + double quantization
+        full_finetuning=False,
+        token=HF_TOKEN,
+    )
+else:
+    from transformers import AutoModelForImageTextToText, AutoTokenizer, BitsAndBytesConfig
+
+    quant = BitsAndBytesConfig(
+        load_in_4bit=True,
+        bnb_4bit_quant_type="nf4",
+        bnb_4bit_use_double_quant=True,
+        bnb_4bit_compute_dtype=torch.float16,
+    ) if cfg["load_in_4bit"] else None
+    # Qwen3.5-4B is a vision-language checkpoint (Qwen3_5ForConditionalGeneration). We load the
+    # whole thing so the saved adapter matches the original layout; we only feed it text.
+    model = AutoModelForImageTextToText.from_pretrained(
+        cfg["base_model"], quantization_config=quant, dtype=torch.float16, device_map={"": 0}, token=HF_TOKEN,
+    )
+    tokenizer = AutoTokenizer.from_pretrained(cfg["base_model"], token=HF_TOKEN)
+
+tok = getattr(tokenizer, "tokenizer", tokenizer)  # vision models can return a processor; we need its tokenizer
+if tok.pad_token is None:
+    tok.pad_token = "<|endoftext|>"
+print(f"Loaded {type(model).__name__} in {time.time() - t0:.0f}s")
+print("Quantization:", getattr(model.config, "quantization_config", None))
+print(f"GPU memory after loading: {torch.cuda.memory_allocated() / 1e9:.2f} GB allocated, "
+      f"{torch.cuda.memory_reserved() / 1e9:.2f} GB reserved")
+'''),
+        md("""
+## Cell 5: find the layers to adapt, then attach LoRA
+**LoRA** adds two small matrices (rank `r`) next to a frozen weight matrix and trains only those.
+We put LoRA on every linear projection of the *language* model: the attention layers
+(`q/k/v/o_proj`), the MLPs (`gate/up/down_proj`) and the Gated DeltaNet layers
+(`in_proj_qkv`, `in_proj_z`, `in_proj_a`, `in_proj_b`, `out_proj`). Instead of guessing the names,
+we read them from `model.named_modules()` and check that none of them belong to the vision encoder.
+"""),
+        code('''
+import collections
+import re
+
+LINEAR_TYPES = ("Linear", "Linear4bit", "Linear8bitLt")
+
+
+def is_linear(module) -> bool:
+    return type(module).__name__ in LINEAR_TYPES
+
+
+language, vision, other = collections.Counter(), collections.Counter(), collections.Counter()
+for name, module in model.named_modules():
+    if not is_linear(module):
+        continue
+    suffix = name.rsplit(".", 1)[-1]
+    if "visual" in name:
+        vision[suffix] += 1
+    elif re.search(r"(^|\\.)layers\\.\\d+\\.", name) and "mtp" not in name:
+        language[suffix] += 1
+    else:
+        other[suffix] += 1
+print("Language-model linear layers:", dict(language))
+print("Vision-encoder linear layers:", dict(vision))
+print("Other linear layers (not adapted):", dict(other))
+
+TARGET_MODULES = sorted(language)
+EXPECTED = {"q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj",
+            "in_proj_qkv", "in_proj_z", "in_proj_a", "in_proj_b", "out_proj"}
+if set(TARGET_MODULES) != EXPECTED:
+    print(f"NOTE: found {set(TARGET_MODULES)}, expected {EXPECTED}. Check finetune/NOTES.md before continuing.")
+clash = set(TARGET_MODULES) & set(vision)
+if clash:
+    raise RuntimeError(f"Vision layers share names with LoRA targets: {clash}. Use a regex for target_modules.")
+print("LoRA targets:", TARGET_MODULES)
+
+if cfg["backend"] == "unsloth":
+    model = FastLanguageModel.get_peft_model(
+        model,
+        r=cfg["lora_r"],
+        lora_alpha=cfg["lora_alpha"],
+        lora_dropout=cfg["lora_dropout"],
+        target_modules=TARGET_MODULES,
+        bias="none",
+        use_gradient_checkpointing="unsloth",  # recompute activations instead of storing them: saves memory
+        random_state=cfg["seed"],
+    )
+else:
+    from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
+
+    if cfg["load_in_4bit"]:
+        model = prepare_model_for_kbit_training(
+            model, use_gradient_checkpointing=True, gradient_checkpointing_kwargs={"use_reentrant": False})
+    else:
+        model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+        model.enable_input_require_grads()
+    model = get_peft_model(model, LoraConfig(
+        r=cfg["lora_r"], lora_alpha=cfg["lora_alpha"], lora_dropout=cfg["lora_dropout"],
+        target_modules=TARGET_MODULES, bias="none", task_type="CAUSAL_LM"))
+    # fp16 mixed precision needs the trainable (LoRA) weights in fp32, or the gradient scaler errors out
+    for param in model.parameters():
+        if param.requires_grad:
+            param.data = param.data.float()
+
+model.config.use_cache = False
+lora_in_vision = [n for n, _ in model.named_modules() if "visual" in n and "lora_" in n]
+assert not lora_in_vision, f"LoRA landed in the vision encoder: {lora_in_vision[:3]}"
+trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
+# a 4-bit parameter packs two weights into each stored byte, so count it twice
+total = sum(p.numel() * (2 if type(p).__name__ == "Params4bit" else 1) for p in model.parameters())
+print(f"Trainable parameters: {trainable:,} ({100 * trainable / total:.2f}% of ~{total / 1e9:.2f}B)")
+print("Trainable dtype:", {p.dtype for p in model.parameters() if p.requires_grad})
+print(f"GPU memory with LoRA: {torch.cuda.memory_allocated() / 1e9:.2f} GB")
+'''),
+        md("""
+## Cell 6: load and tokenize the data, train on the answer only
+Each example becomes one string in Qwen's chat format (`<|im_start|>system ... <|im_start|>user ...
+<|im_start|>assistant ...`). We set **labels = -100** (ignored) for every token of the system
+prompt and question, so the loss only counts the assistant's answer. This is response-only training.
+**Packing** (gluing short examples into one 2,048-token row) is off: it is easy to get wrong
+together with masking. Instead the `group_by_length` sampler batches examples of similar length, so there is
+little padding.
+"""),
+        code('''
+from datasets import load_dataset
+
+files = {"train": "smoke.jsonl" if cfg["smoke_test"] else "train.jsonl", "eval": "eval.jsonl"}
+raw = load_dataset(cfg["dataset"], data_files=files, token=HF_TOKEN)
+print(raw)
+
+
+def tokenize(example):
+    messages = example["messages"]
+    prompt = tok.apply_chat_template(messages[:-1], tokenize=False, add_generation_prompt=True, enable_thinking=False)
+    full = tok.apply_chat_template(messages, tokenize=False, enable_thinking=False)
+    if not full.startswith(prompt):
+        raise ValueError("Chat template mismatch: the prompt is not a prefix of the full conversation.")
+    enc = tok(full, add_special_tokens=False, return_offsets_mapping=True,
+              truncation=True, max_length=cfg["max_seq_len"])
+    # A token is "answer" if it ends after the prompt text ends.
+    labels = [tid if end > len(prompt) else -100 for tid, (_, end) in zip(enc["input_ids"], enc["offset_mapping"])]
+    return {"input_ids": enc["input_ids"], "attention_mask": enc["attention_mask"], "labels": labels}
+
+
+tok.padding_side = "right"
+data = raw.map(tokenize, remove_columns=raw["train"].column_names, desc="tokenizing")
+train_ds = data["train"]
+eval_full = data["eval"]
+eval_during = eval_full.select(range(min(cfg["eval_rows_during_training"], len(eval_full))))
+
+example = train_ds[0]
+answer_ids = [t for t, l in zip(example["input_ids"], example["labels"]) if l != -100]
+print(f"Example 0: {len(example['input_ids'])} tokens, {len(answer_ids)} of them are trained on (the answer).")
+print("--- what the loss sees (start) ---")
+print(tok.decode(answer_ids[:80]))
+print("--- what is masked (end of prompt) ---")
+print(tok.decode([t for t, l in zip(example["input_ids"], example["labels"]) if l == -100][-30:]))
+'''),
+        md("""
+## Cell 7: answers BEFORE training
+The LoRA matrices start at zero, so right now the model behaves exactly like stock Qwen3.5-4B.
+We use greedy decoding (always the most likely token), so before and after are comparable.
+"""),
+        code('''
+import json
+
+
+@torch.no_grad()
+def generate_answers(prompts, max_new_tokens=GEN_MAX_NEW_TOKENS, batch_size=4):
+    if cfg["backend"] == "unsloth":
+        FastLanguageModel.for_inference(model)
+    model.eval()
+    tok.padding_side = "left"  # generation needs the padding on the left
+    texts = [tok.apply_chat_template([{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": p}],
+                                     tokenize=False, add_generation_prompt=True, enable_thinking=False) for p in prompts]
+    answers = []
+    for i in range(0, len(texts), batch_size):
+        batch = tok(texts[i:i + batch_size], return_tensors="pt", padding=True, add_special_tokens=False).to("cuda")
+        out = model.generate(**batch, max_new_tokens=max_new_tokens, do_sample=False, repetition_penalty=1.05,
+                             pad_token_id=tok.pad_token_id, use_cache=True)
+        answers += tok.batch_decode(out[:, batch["input_ids"].shape[1]:], skip_special_tokens=True)
+    tok.padding_side = "right"
+    if cfg["backend"] == "unsloth":
+        FastLanguageModel.for_training(model)
+    model.train()
+    return [a.strip() for a in answers]
+
+
+t0 = time.time()
+before = generate_answers(EVAL_PROMPTS)
+print(f"Generated {len(before)} answers in {time.time() - t0:.0f}s")
+json.dump(before, open(f"{OUT_DIR}/reports/before.json", "w"), indent=2)
+for p, a in zip(EVAL_PROMPTS, before):
+    print(f"\\n### {p}\\n{a[:600]}")
+'''),
+        md("""
+## Cell 8: train (with checkpoints to Hugging Face)
+- **Effective batch** = 2 examples x 4 accumulation steps = 8 examples per weight update ("step").
+- **Learning rate** warms up over the first 5% of steps, then decays along a cosine curve.
+- `adamw_8bit` stores the optimizer state in 8 bits to save memory.
+- Every `save_steps` the Trainer uploads `last-checkpoint/` to the private HF repo. If Kaggle kills
+  the session, rerun the notebook: it finds that checkpoint and continues from there.
+- Watch **loss** (training) and **eval_loss**: both should go down. If eval_loss starts going up
+  while loss keeps falling, the model is memorizing (overfitting).
+"""),
+        code('''
+import math
+from huggingface_hub import snapshot_download
+from transformers import DataCollatorForSeq2Seq, Trainer, TrainerCallback, TrainingArguments
+''' + ENSURE_PRIVATE_REPO + '''
+
+ensure_private_repo(cfg["hf_output_repo"])
+print("Checkpoints go to https://huggingface.co/" + cfg["hf_output_repo"])
+
+
+class MemoryAndNaNGuard(TrainerCallback):
+    """Adds GPU memory to the logs and stops early if the loss becomes NaN/inf (an fp16 overflow)."""
+
+    def on_log(self, args, state, control, logs=None, **kwargs):
+        if logs is None:
+            return
+        logs["gpu_mem_gb"] = round(torch.cuda.max_memory_allocated() / 1e9, 2)
+        loss = logs.get("loss")
+        if loss is not None and not math.isfinite(loss):
+            print("Loss is NaN/inf: fp16 overflow. Try a lower learning rate or backend 'peft'. Stopping.")
+            control.should_training_stop = True
+
+
+args = TrainingArguments(
+    output_dir=OUT_DIR,
+    num_train_epochs=cfg["num_epochs"],
+    max_steps=cfg["max_steps"],
+    per_device_train_batch_size=cfg["per_device_batch_size"],
+    per_device_eval_batch_size=cfg["per_device_batch_size"],
+    gradient_accumulation_steps=cfg["gradient_accumulation_steps"],
+    learning_rate=cfg["learning_rate"],
+    lr_scheduler_type=cfg["lr_scheduler"],
+    warmup_steps=cfg["warmup_ratio"],  # transformers v5: a float < 1 means "this fraction of all steps"
+    optim=cfg["optim"],
+    weight_decay=0.0,
+    fp16=cfg["fp16"],
+    bf16=False,
+    logging_steps=cfg["logging_steps"],
+    eval_strategy="steps",
+    eval_steps=cfg["eval_steps"],
+    save_strategy="steps",
+    save_steps=cfg["save_steps"],
+    save_total_limit=2,
+    push_to_hub=True,
+    hub_model_id=cfg["hf_output_repo"],
+    hub_strategy="checkpoint",  # pushes the latest checkpoint to last-checkpoint/ on every save
+    hub_private_repo=True,
+    hub_token=HF_TOKEN,
+    train_sampling_strategy="group_by_length",  # batch similar lengths together: less padding
+    prediction_loss_only=True,
+    remove_unused_columns=False,
+    report_to="none",
+    seed=cfg["seed"],
+    data_seed=cfg["seed"],
+    dataloader_num_workers=2,
+)
+trainer = Trainer(
+    model=model,
+    args=args,
+    train_dataset=train_ds,
+    eval_dataset=eval_during,
+    data_collator=DataCollatorForSeq2Seq(tok, padding=True, label_pad_token_id=-100, pad_to_multiple_of=8),
+    callbacks=[MemoryAndNaNGuard()],
+)
+
+resume_from = None
+if any(f.startswith("last-checkpoint/") for f in api.list_repo_files(cfg["hf_output_repo"])):
+    snapshot_download(cfg["hf_output_repo"], allow_patterns=["last-checkpoint/*"], local_dir=OUT_DIR, token=HF_TOKEN)
+    resume_from = f"{OUT_DIR}/last-checkpoint"
+    state = json.load(open(f"{resume_from}/trainer_state.json"))
+    print(f"Found a checkpoint on HF at step {state['global_step']}: resuming from it.")
+else:
+    print("No checkpoint on HF: starting from step 0.")
+
+steps_per_epoch = math.ceil(len(train_ds) / (cfg["per_device_batch_size"] * cfg["gradient_accumulation_steps"]))
+print(f"{len(train_ds)} examples -> {steps_per_epoch} steps per epoch")
+t0 = time.time()
+train_result = trainer.train(resume_from_checkpoint=resume_from)
+print(f"Training took {(time.time() - t0) / 60:.1f} min. Peak GPU memory: {torch.cuda.max_memory_allocated() / 1e9:.2f} GB")
+print(train_result.metrics)
+'''),
+        md("## Cell 9: final eval loss on all eval examples + loss plot"),
+        code('''
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
+final_eval = trainer.evaluate(eval_dataset=eval_full, metric_key_prefix="final_eval")
+final_eval["final_eval_perplexity"] = math.exp(final_eval["final_eval_loss"])
+print(final_eval)
+
+history = trainer.state.log_history
+train_pts = [(h["step"], h["loss"]) for h in history if "loss" in h]
+eval_pts = [(h["step"], h["eval_loss"]) for h in history if "eval_loss" in h]
+fig, ax = plt.subplots(figsize=(8, 4.5))
+if train_pts:
+    ax.plot(*zip(*train_pts), label="train loss", linewidth=1.5)
+if eval_pts:
+    ax.plot(*zip(*eval_pts), "o-", label="eval loss", linewidth=1.5)
+ax.set_xlabel("optimizer step")
+ax.set_ylabel("loss (cross-entropy)")
+ax.set_title(f"QwenCyber {RUN}{' (smoke test)' if cfg['smoke_test'] else ''}")
+ax.grid(alpha=0.3)
+ax.legend()
+fig.tight_layout()
+fig.savefig(f"{OUT_DIR}/reports/loss.png", dpi=120)
+plt.show()
+json.dump({"log_history": history, "final_eval": final_eval}, open(f"{OUT_DIR}/reports/metrics.json", "w"), indent=2)
+'''),
+        md("## Cell 10: answers AFTER training, side by side"),
+        code('''
+after = generate_answers(EVAL_PROMPTS)
+json.dump(after, open(f"{OUT_DIR}/reports/after.json", "w"), indent=2)
+
+lines = [f"# Before vs after fine-tuning ({RUN}{', smoke test' if cfg['smoke_test'] else ''})", "",
+         f"Base: `{cfg['base_model']}`. Greedy decoding, max {GEN_MAX_NEW_TOKENS} new tokens.", ""]
+for i, (p, b, a) in enumerate(zip(EVAL_PROMPTS, before, after), 1):
+    lines += [f"## {i}. {p}", "", "### Before", "", b, "", "### After", "", a, "", "---", ""]
+comparison = "\\n".join(lines)
+open(f"{OUT_DIR}/reports/comparison.md", "w").write(comparison)
+
+from IPython.display import Markdown, display
+display(Markdown(comparison))
+'''),
+        md("""
+## Cell 11: save the LoRA adapter to Hugging Face
+The adapter is only the small LoRA matrices (tens of MB), not the 4B model. To use it you load
+the base model and apply the adapter. `kaggle_merge_export.ipynb` merges them into one model.
+"""),
+        code('''
+import importlib.metadata as md
+
+adapter_dir = f"{OUT_DIR}/adapter"
+model.save_pretrained(adapter_dir)
+tok.save_pretrained(adapter_dir)
+yaml.safe_dump(cfg, open(f"{OUT_DIR}/reports/config_used.yaml", "w"), sort_keys=False)
+versions = {p: md.version(p) for p in ["torch", "transformers", "trl", "peft", "bitsandbytes", "accelerate",
+                                      "datasets", "huggingface_hub", "unsloth", "unsloth_zoo"]}
+open(f"{OUT_DIR}/reports/requirements.lock", "w").write("".join(f"{k}=={v}\\n" for k, v in versions.items()))
+open(f"{adapter_dir}/README.md", "w").write(f"""---
+base_model: {cfg['base_model']}
+library_name: peft
+tags: [qwencyber, lora, qlora, cybersecurity]
+---
+# QwenCyber LoRA adapter ({RUN})
+
+Private. QLoRA adapter for `{cfg['base_model']}` trained on `{cfg['dataset']}`.
+r={cfg['lora_r']}, alpha={cfg['lora_alpha']}, lr={cfg['learning_rate']}, epochs={cfg['num_epochs']}, backend={cfg['backend']}.
+Final eval loss: {final_eval['final_eval_loss']:.4f} (perplexity {final_eval['final_eval_perplexity']:.2f}).
+For authorized security work only. See docs/RESPONSIBLE_USE.md in the QwenCyber repo.
+""")
+
+api.upload_folder(folder_path=adapter_dir, repo_id=cfg["hf_output_repo"], commit_message=f"{RUN}: final LoRA adapter")
+api.upload_folder(folder_path=f"{OUT_DIR}/reports", path_in_repo="reports", repo_id=cfg["hf_output_repo"],
+                  commit_message=f"{RUN}: loss plot, metrics, before/after comparison")
+print("Adapter + reports: https://huggingface.co/" + cfg["hf_output_repo"])
+print("Library versions used:\\n" + open(f"{OUT_DIR}/reports/requirements.lock").read())
+'''),
+    ]
+    write("train_kaggle.ipynb", cells)
+
+
+# --------------------------------------------------------------------------------------------
+# 3. Merge + export notebook
+# --------------------------------------------------------------------------------------------
+def build_merge_notebook() -> None:
+    cells = [
+        md(f"""
+# QwenCyber: merge the LoRA adapter and export (fp16 + GGUF)
+
+Run after a training run finished. It:
+1. Loads Qwen3.5-4B in **fp16** (not 4-bit) on the CPU and applies the LoRA adapter.
+2. `merge_and_unload()` folds the adapter into the weights, giving one normal model.
+3. Pushes the merged fp16 model to a private HF repo.
+4. Converts it to **GGUF** with llama.cpp build `{LLAMA_CPP_TAG}` (this build has a converter for
+   `Qwen3_5ForConditionalGeneration`), quantizes it to **Q4_K_M** (~2.7 GB), runs a quick test and pushes it.
+
+**Kaggle settings:** Accelerator **None** is fine (merging runs on the CPU and needs ~20 GB of the
+30 GB RAM), **Internet ON**, `HF_TOKEN` secret attached. Takes about 20-30 minutes.
+"""),
+        code(f"%pip install -q {pin('transformers', 'peft', 'accelerate', 'huggingface_hub')} sentencepiece protobuf"),
+        code("import os\n" + HF_LOGIN),
+        md("## Settings"),
+        code(f'''
+RUN = "run1"                                                # which adapter to merge (the best run)
+BASE_MODEL = "Qwen/Qwen3.5-4B"                              # must be the base the adapter was trained on
+ADAPTER_REPO = f"{{HF_USER}}/qwencyber-4b-lora-{{RUN}}"
+MERGED_REPO = f"{{HF_USER}}/qwencyber-4b"                     # private, fp16 safetensors
+GGUF_REPO = f"{{HF_USER}}/qwencyber-4b-GGUF"                  # private
+MAKE_GGUF = True
+GGUF_QUANT = "Q4_K_M"
+LLAMA_CPP_TAG = "{LLAMA_CPP_TAG}"
+WORK = "/kaggle/working"
+MERGED_DIR = f"{{WORK}}/qwencyber-4b"
+'''),
+        md("""
+## Merge
+The adapter was trained against 4-bit weights, but we merge it into the original 16-bit weights.
+That is the standard QLoRA recipe; the small mismatch is why we test the merged model afterwards.
+"""),
+        code('''
+import torch
+from peft import PeftModel
+from transformers import AutoModelForImageTextToText, AutoProcessor
+''' + ENSURE_PRIVATE_REPO + '''
+
+import gc
+from huggingface_hub import snapshot_download
+from safetensors.torch import load_file, save_file
+
+base = AutoModelForImageTextToText.from_pretrained(BASE_MODEL, dtype=torch.float16, device_map="cpu", token=HF_TOKEN)
+
+# The adapter's layer names must match this model's. Unsloth may have trained a text-only layout
+# (model.layers.N...) while the full checkpoint uses model.language_model.layers.N... If the names don't
+# match, PEFT silently skips the weights and the "merged" model is just the stock model, so we check.
+adapter_dir = snapshot_download(ADAPTER_REPO, allow_patterns=["adapter_config.json", "adapter_model.safetensors"], token=HF_TOKEN)
+weights = load_file(f"{adapter_dir}/adapter_model.safetensors")
+module_names = {name for name, _ in base.named_modules()}
+
+
+def module_of(key: str) -> str:  # "base_model.model.X.lora_A.weight" -> "X"
+    return key.removeprefix("base_model.model.").split(".lora_")[0]
+
+
+missing = [k for k in weights if module_of(k) not in module_names]
+if missing:
+    fixed = {k.replace("base_model.model.model.layers.", "base_model.model.model.language_model.layers."): v
+             for k, v in weights.items()}
+    still_missing = [k for k in fixed if module_of(k) not in module_names]
+    if still_missing:
+        raise RuntimeError(f"Adapter layer names don't match the base model, e.g. {still_missing[:3]}")
+    print(f"Renamed {len(missing)} adapter keys to the full-model layout (language_model.layers).")
+    save_file(fixed, f"{adapter_dir}/adapter_model.safetensors")
+
+model = PeftModel.from_pretrained(base, adapter_dir)
+lora_b = [p for n, p in model.named_parameters() if "lora_B" in n]
+loaded = sum(int(p.abs().sum() > 0) for p in lora_b)
+print(f"LoRA B matrices loaded with trained (non-zero) values: {loaded}/{len(lora_b)}")
+if loaded == 0:
+    raise RuntimeError("All LoRA B matrices are zero: the adapter did not load. Do not publish this merge.")
+merged = model.merge_and_unload()
+merged.save_pretrained(MERGED_DIR, safe_serialization=True, max_shard_size="2GB")
+AutoProcessor.from_pretrained(BASE_MODEL, token=HF_TOKEN).save_pretrained(MERGED_DIR)  # tokenizer + chat template
+print(os.listdir(MERGED_DIR))
+
+ensure_private_repo(MERGED_REPO)
+api.upload_folder(folder_path=MERGED_DIR, repo_id=MERGED_REPO, commit_message=f"merge {ADAPTER_REPO} into {BASE_MODEL} (fp16)")
+print("Merged model: https://huggingface.co/" + MERGED_REPO)
+del base, model, merged, weights
+gc.collect()
+'''),
+        md(f"""
+## Quick check with transformers
+One answer from the merged model, so we know the merge didn't break anything before we spend time on GGUF.
+"""),
+        code('''
+from transformers import AutoModelForImageTextToText, AutoTokenizer
+
+tok = AutoTokenizer.from_pretrained(MERGED_DIR)
+m = AutoModelForImageTextToText.from_pretrained(MERGED_DIR, dtype=torch.bfloat16, device_map="cpu")  # ~9 GB RAM
+text = tok.apply_chat_template([{"role": "user", "content": "What is Kerberoasting, in two sentences?"}],
+                               tokenize=False, add_generation_prompt=True, enable_thinking=False)
+ids = tok(text, return_tensors="pt", add_special_tokens=False)
+out = m.generate(**ids, max_new_tokens=80, do_sample=False)
+print(tok.decode(out[0, ids["input_ids"].shape[1]:], skip_special_tokens=True))
+del m
+'''),
+        md(f"""
+## GGUF export (llama.cpp)
+**GGUF** is llama.cpp's single-file model format; **Q4_K_M** is a 4-bit quantization that runs on laptops.
+- `convert_hf_to_gguf.py` turns the HF folder into an f16 GGUF. `--no-mtp` because transformers drops
+  Qwen3.5's extra multi-token-prediction head when it saves, so the converter must not expect it.
+- `llama-quantize` (prebuilt Linux binary from the same build) makes the Q4_K_M file.
+- The vision encoder is skipped (that would be a separate `--mmproj` file); v1 is text-only.
+"""),
+        code('''
+import glob, subprocess, sys
+
+def run(cmd, **kw):
+    print("$", " ".join(cmd))
+    subprocess.run(cmd, check=True, **kw)
+
+if MAKE_GGUF:
+    if not os.path.isdir(f"{WORK}/llama.cpp"):
+        run(["git", "clone", "--depth", "1", "--branch", LLAMA_CPP_TAG, "https://github.com/ggml-org/llama.cpp", f"{WORK}/llama.cpp"])
+    run([sys.executable, "-m", "pip", "install", "-q", f"{WORK}/llama.cpp/gguf-py", "sentencepiece", "protobuf"])
+    f16 = f"{WORK}/qwencyber-4b-f16.gguf"
+    run([sys.executable, f"{WORK}/llama.cpp/convert_hf_to_gguf.py", MERGED_DIR, "--outtype", "f16", "--no-mtp", "--outfile", f16])
+
+    tarball = f"llama-{LLAMA_CPP_TAG}-bin-ubuntu-x64.tar.gz"
+    run(["wget", "-q", f"https://github.com/ggml-org/llama.cpp/releases/download/{LLAMA_CPP_TAG}/{tarball}", "-O", f"{WORK}/{tarball}"])
+    os.makedirs(f"{WORK}/llama-bin", exist_ok=True)
+    run(["tar", "-xzf", f"{WORK}/{tarball}", "-C", f"{WORK}/llama-bin"])
+    quantize = glob.glob(f"{WORK}/llama-bin/**/llama-quantize", recursive=True)[0]
+    cli = glob.glob(f"{WORK}/llama-bin/**/llama-completion", recursive=True) or glob.glob(f"{WORK}/llama-bin/**/llama-cli", recursive=True)
+    q = f"{WORK}/qwencyber-4b-{GGUF_QUANT}.gguf"
+    run([quantize, f16, q, GGUF_QUANT])
+    print(f"{q}: {os.path.getsize(q) / 1e9:.2f} GB")
+'''),
+        md("## Test the GGUF and push it"),
+        code('''
+if MAKE_GGUF:
+    prompt = ("<|im_start|>user\\nWhat is Kerberoasting, in two sentences?<|im_end|>\\n"
+              "<|im_start|>assistant\\n<think>\\n\\n</think>\\n\\n")
+    if cli:
+        run([cli[0], "-m", q, "-p", prompt, "-n", "80", "--temp", "0", "-no-cnv"], timeout=600)
+    ensure_private_repo(GGUF_REPO)
+    api.upload_file(path_or_fileobj=q, path_in_repo=os.path.basename(q), repo_id=GGUF_REPO)
+    print("GGUF: https://huggingface.co/" + GGUF_REPO)
+'''),
+    ]
+    write("kaggle_merge_export.ipynb", cells)
+
+
+if __name__ == "__main__":
+    build_data_notebook()
+    build_train_notebook()
+    build_merge_notebook()
