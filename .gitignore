@@ -13,10 +13,13 @@ hf_token*
 *.pt
 *.ckpt
 checkpoints/
+checkpoint-*/
+last-checkpoint/
 outputs/
 wandb/
 data/raw/
 data/interim/
+data/out/
 *.parquet
 *.arrow
 
