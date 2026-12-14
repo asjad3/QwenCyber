@@ -71,3 +71,4 @@ Phases 1 and 2 run in parallel. Phase 5 can start early against the stock model 
 
 - **2026-12-14:** Project kicked off. Repo created, planning docs written. Base = Qwen3.5-4B; abliterate → SFT → UI; $0 compute.
 - **2026-12-14:** Work split into three equal parts (A AI Architect, B Frontend, C Data + Platform) with handoff contracts; draft API contract v0 written. See `TEAM_SPLIT.md`.
+- **2026-12-14:** Split revised: all three members share abliteration (two competing candidates, M3 judges) and fine-tuning (three parallel config runs on each member's own free GPU quota, best one ships). Dataset (M1), frontend (M2) and backend (M3) are divided one each.

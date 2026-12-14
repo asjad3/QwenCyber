@@ -11,19 +11,19 @@ You are picking up **QwenCyber**: a 4B pentesting and cybersecurity assistant ma
 
 ## Phase ownership and status
 
-The work is split into three parts with one owner each: **A = AI Architect, B = Frontend, C = Data + Platform**. See [`docs/TEAM_SPLIT.md`](docs/TEAM_SPLIT.md) for deliverables, handoff contracts and the day-by-day plan. **Find out which part your task belongs to and stay in that part's folders.** Keep this table updated when you start or finish something.
+There are three members. **All three share the abliteration and fine-tuning work**, each on their own free GPU quota. On top of that, each member owns one other area: **M1 = Dataset, M2 = Frontend, M3 = Backend**. See [`docs/TEAM_SPLIT.md`](docs/TEAM_SPLIT.md) for each member's tasks, handoffs and the day-by-day plan. **Find out which member your task belongs to and stay in that member's folders.** Keep this table updated when you start or finish something.
 
-| Phase | Doc | Part | Status | Owner |
-|---|---|---|---|---|
-| 0. Repo + planning | this repo | — | ✅ done | asjad3 |
-| 1. Abliteration | `docs/01-abliteration.md` | A | ⬜ todo | _TBD_ |
-| 2. Dataset | `docs/02-datasets.md` | C | ⬜ todo | _TBD_ |
-| 3. Fine-tune | `docs/03-finetuning.md` | A | ⬜ todo | _TBD_ |
-| 4. Eval | `docs/05-evaluation.md` | A | ⬜ todo | _TBD_ |
-| 5a. Interface (UI) | `docs/04-interface.md`, `docs/API_CONTRACT.md` | B | ⬜ todo | _TBD_ |
-| 5b. Agent backend + sandbox + guardrails | `docs/04-interface.md`, `docs/API_CONTRACT.md` | C | ⬜ todo | _TBD_ |
+| Phase | Doc | Who | Status |
+|---|---|---|---|
+| 0. Repo + planning | this repo | asjad3 | ✅ done |
+| 1. Abliteration | `docs/01-abliteration.md` | M1 (prompts + manual candidate), M2 (Heretic candidate), M3 (scoring + pick) | ⬜ todo |
+| 2. Dataset | `docs/02-datasets.md` | M1 | ⬜ todo |
+| 3. Fine-tune | `docs/03-finetuning.md` | M1 (data pipeline + run #1), M2 (notebook + run #2), M3 (run #3 + merge/export) | ⬜ todo |
+| 4. Eval | `docs/05-evaluation.md` | M3 | ⬜ todo |
+| 5a. Interface (UI) | `docs/04-interface.md`, `docs/API_CONTRACT.md` | M2 | ⬜ todo |
+| 5b. Agent backend + sandbox + guardrails | `docs/04-interface.md`, `docs/API_CONTRACT.md` | M3 | ⬜ todo |
 
-Phases 1 and 2 can run **in parallel**. Phase 3 needs both. Parts B and C share the API contract, so the frontend can be built against a mock from day 1.
+Phases 1 and 2 can run **in parallel**. Phase 3 needs both. The frontend is built against M3's mock server from day 1.
 
 ## Planned layout (create as you go)
 

@@ -1,6 +1,6 @@
 # Backend API contract (draft v0)
 
-The contract between **Part B (frontend)** and **Part C (backend)**. Part B builds a mock from this file and Part C implements it. Change it only through a PR both owners approve, and bump the version.
+The contract between the **frontend (Member 2)** and the **backend (Member 3)**. Member 3 ships a mock server from this file on day 1 and then implements it; Member 2 builds against the mock. Change it only through a PR both owners approve, and bump the version.
 
 Base URL: `http://localhost:8000/api`. JSON everywhere. Streaming uses **Server-Sent Events** (SSE).
 
