@@ -17,8 +17,8 @@ There are three members. **All three share the abliteration and fine-tuning work
 |---|---|---|---|
 | 0. Repo + planning | this repo | asjad3 | ✅ done |
 | 1. Abliteration | `docs/01-abliteration.md` | M1 (prompts + manual candidate), M2 (Heretic candidate), M3 (scoring + pick) | ⬜ todo |
-| 2. Dataset | `docs/02-datasets.md` | M1 | ⬜ todo |
-| 3. Fine-tune | `docs/03-finetuning.md` | M1 (data pipeline + run #1), M2 (notebook + run #2), M3 (run #3 + merge/export) | ⬜ todo |
+| 2. Dataset | `docs/02-datasets.md` | M1 | 🟡 Fenrir v2.1 subset pipeline built (`data/scripts/prepare_fenrir.py`); rest of the mix todo |
+| 3. Fine-tune | `docs/03-finetuning.md` | M1 (data pipeline + run #1), M2 (notebook + run #2), M3 (run #3 + merge/export) | 🟡 Kaggle notebooks + configs built on stock Qwen3.5-4B (`finetune/`); runs not done yet |
 | 4. Eval | `docs/05-evaluation.md` | M3 | ⬜ todo |
 | 5a. Interface (UI) | `docs/04-interface.md`, `docs/API_CONTRACT.md` | M2 | ⬜ todo |
 | 5b. Agent backend + sandbox + guardrails | `docs/04-interface.md`, `docs/API_CONTRACT.md` | M3 | ⬜ todo |

@@ -12,14 +12,14 @@ Running checklist, grouped by member (see [`docs/TEAM_SPLIT.md`](docs/TEAM_SPLIT
 
 ## Member 1: AI share + Dataset + agent prompt + docs
 **AI**
-- [ ] Verify Qwen3.5-4B loading + Heretic / Unsloth / llama.cpp support → `abliteration/NOTES.md`
+- [ ] Verify Qwen3.5-4B loading + Heretic / Unsloth / llama.cpp support → `abliteration/NOTES.md` (loading, Unsloth and llama.cpp done in `finetune/NOTES.md`; Heretic still open)
 - [ ] Shared harmful/harmless prompt sets (+ cyber refusal prompts), 80/20 split
 - [ ] Candidate B: manual abliteration notebook, run on own GPU quota, push to HF
-- [ ] SFT data pipeline (chat template, response-only masking, packing)
+- [x] SFT data pipeline (chat template, response-only masking; no packing): `data/scripts/prepare_fenrir.py` + `finetune/train_kaggle.ipynb`
 - [ ] Fine-tune run #1 (r16, lr 2e-4, 2 epochs) → adapter on HF
 
 **Dataset + docs**
-- [ ] D1 Fable source discovery → `data/sources.yaml` with licenses
+- [ ] D1 Fable source discovery → `data/sources.yaml` with licenses (Fenrir v2.1 logged)
 - [ ] D2 Converters, Fable grounded synthesis, agent-trace examples
 - [ ] D3 Judge filter, dedup, split; 200-example sample on day 1; push `qwencyber-sft`
 - [ ] D4 Agent system prompt + tool-call format in `app/server/prompts/`
@@ -28,7 +28,7 @@ Running checklist, grouped by member (see [`docs/TEAM_SPLIT.md`](docs/TEAM_SPLIT
 ## Member 2: AI share + Frontend
 **AI**
 - [ ] Candidate A: Heretic abliteration on own GPU quota, push to HF
-- [ ] Training notebook (Colab + Kaggle), configs, checkpointing, pinned versions
+- [x] Training notebook (Kaggle), configs, checkpointing, pinned versions: `finetune/` (Colab version not made)
 - [ ] Fine-tune run #2 (r32, lr 1e-4, 2 epochs) → adapter on HF
 
 **Frontend**
