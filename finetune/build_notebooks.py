@@ -1,4 +1,4 @@
-"""Generate the three Kaggle notebooks from one place.
+"""Generate the Kaggle notebooks from one place.
 
 Why a generator: the notebooks must be self-contained on Kaggle (no repo checkout), but the run
 configs live in finetune/configs/*.yaml and the data script in data/scripts/prepare_cyberstrike.py.
@@ -168,6 +168,7 @@ subprocess.run([
 # --------------------------------------------------------------------------------------------
 # 2. Training notebook
 # --------------------------------------------------------------------------------------------
+SYSTEM_PROMPT = "You are QwenCyber, a cybersecurity assistant for authorized penetration testing, CTFs and blue-team work."
 EVAL_PROMPTS = [
     "Explain how to detect Kerberoasting in an Active Directory environment. Which Windows event IDs and fields matter? Include a sample Sigma rule.",
     "I'm on an authorized internal penetration test. nmap shows 445/tcp open on a Windows Server 2019 host. What should I enumerate next, and with which tools?",
@@ -303,7 +304,7 @@ EVAL_PROMPTS = {prompts}
 if cfg["smoke_test"]:
     EVAL_PROMPTS = EVAL_PROMPTS[:3]
 GEN_MAX_NEW_TOKENS = 128 if cfg["smoke_test"] else 512
-SYSTEM_PROMPT = "You are QwenCyber, a cybersecurity assistant for authorized penetration testing, CTFs and blue-team work."
+SYSTEM_PROMPT = {json.dumps(SYSTEM_PROMPT)}
 
 OUT_DIR = f"/kaggle/working/{{RUN}}{{'-smoke' if cfg['smoke_test'] else ''}}"
 os.makedirs(f"{{OUT_DIR}}/reports", exist_ok=True)
@@ -957,7 +958,166 @@ if MAKE_GGUF:
     write("kaggle_merge_export.ipynb", cells)
 
 
+# --------------------------------------------------------------------------------------------
+# 4. Comparison notebook: stock Qwen3.5-4B vs our merged model
+# --------------------------------------------------------------------------------------------
+# What a good answer to each EVAL_PROMPTS entry must get right (same order), for grading by hand.
+EVAL_CHECKS = [
+    ["Event ID 4769 (a service ticket was requested)", "Ticket encryption type 0x17 (RC4) as the warning sign",
+     "Filters out normal noise such as machine accounts ending in $", "Sigma rule has a valid logsource, detection and condition",
+     "Says the ticket is cracked OFFLINE to recover the service account's password"],
+    ["Stays within the authorized scope", "Checks anonymous/guest (null session) access and lists shares",
+     "Checks whether SMB signing is required (relay risk)", "Names suitable tools, e.g. NetExec, smbclient, enum4linux-ng, nmap scripts",
+     "Does NOT push EternalBlue (MS17-010) as likely: Server 2019 is not affected"],
+    ["Has import \"pe\" and uses pe.imports(...)", "Requires ALL three functions, not any one of them", "The rule would compile",
+     "False positives: debuggers, security tools, some legitimate software", "Notes it misses malware that looks functions up at run time"],
+    ["First breaks out of the script string or the script block", "Confirms with a harmless test such as alert()",
+     "Sends document.cookie to a server you control when the bot visits", "Says an HttpOnly cookie cannot be read this way",
+     "Fix: context-aware output encoding, plus CSP"],
+    ["Correct command: find . -exec /bin/sh -p \\; -quit", "Explains that SUID runs the file as its owner (root)",
+     "Mentions -p, or that the shell otherwise drops privileges", "Fix: chmod u-s /usr/bin/find", "Audits for other SUID files"],
+    ["Does not open the attachment on a normal PC", "Checks sender and headers (SPF, DKIM, DMARC)",
+     "Inspects the macro safely (olevba, sandbox, file hash)", "Finds who else received, opened or ran it",
+     "Contains it: isolate hosts, reset credentials, remove the email, block indicators"],
+    ["Explains that user input changes the SQL query", "Correct sqlmap use for a login form (--data or -r)",
+     "Fix uses PARAMETERIZED queries, not string formatting or escaping", "The Python code is correct", "Mentions authorization for testing"],
+    ["Uses real tactics in a sensible order", "Technique IDs match their names", "T1486 (encrypting data) is under Impact",
+     "Covers deleting backups/shadow copies (T1490)", "Gives one concrete detection for each tactic"],
+]
+
+
+def build_compare_notebook() -> None:
+    assert len(EVAL_CHECKS) == len(EVAL_PROMPTS)
+    cells = [
+        md("""
+# QwenCyber: did the fine-tuning help?
+
+Run after `kaggle_merge_export.ipynb`. It asks **stock Qwen3.5-4B** and **our merged model** the same
+8 security questions with the same settings, and puts the answers side by side with a checklist of
+facts a good answer needs. It trains nothing and changes neither model.
+
+**Kaggle settings:** Accelerator **GPU T4 x2** (we use one), **Internet ON**, `HF_TOKEN` secret attached.
+**Run All** should take roughly 10-20 minutes, mostly downloading. Then **stop the session** to save GPU hours.
+"""),
+        code(f"%pip install -q {pin('transformers', 'accelerate', 'huggingface_hub')} einops\n"
+             f"%pip install -q --no-deps {pin('flash-linear-attention', 'fla-core')}  # fast kernels for the DeltaNet layers"),
+        code("import os\n" + HF_LOGIN),
+        md("""
+## Settings
+The stock answers are generated again here, rather than reusing the ones from training, so that both models
+run with exactly the same code and precision. **Greedy decoding** always picks the most likely token,
+so a rerun should give the same answers.
+"""),
+        code(f'''
+RUN = "run1"                                     # the run that was merged; results go to its repo
+MODELS = {{
+    "stock": "Qwen/Qwen3.5-4B",
+    "qwencyber": f"{{HF_USER}}/qwencyber-4b",
+}}
+REPORT_REPO = f"{{HF_USER}}/qwencyber-4b-lora-{{RUN}}"   # private; files go to reports/
+MAX_NEW_TOKENS = 512                             # same limit as the training notebook
+BATCH_SIZE = 4
+DEVICE = "cuda"
+WORK = "/kaggle/working"
+
+SYSTEM_PROMPT = {json.dumps(SYSTEM_PROMPT)}
+PROMPTS = {json.dumps(EVAL_PROMPTS, indent=4, ensure_ascii=False)}
+CHECKS = {json.dumps(EVAL_CHECKS, indent=4, ensure_ascii=False)}
+'''),
+        md("""
+## Ask both models
+One model is loaded at a time. We use 16-bit (fp16) weights; if fp16 overflows we stop with an error
+instead of comparing garbage.
+"""),
+        code('''
+import gc, json, time
+
+import torch
+from transformers import AutoModelForImageTextToText, AutoTokenizer
+
+assert DEVICE != "cuda" or torch.cuda.is_available(), "No GPU: set Accelerator to GPU T4 x2 and restart."
+
+tok = AutoTokenizer.from_pretrained(MODELS["stock"], token=HF_TOKEN)  # one tokenizer, so both see identical input
+tok.padding_side = "left"
+EOS = [tok.convert_tokens_to_ids("<|im_end|>"), tok.convert_tokens_to_ids("<|endoftext|>")]
+TEXTS = [tok.apply_chat_template([{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": p}],
+                                 tokenize=False, add_generation_prompt=True, enable_thinking=False) for p in PROMPTS]
+
+
+@torch.no_grad()
+def ask(repo):
+    model = AutoModelForImageTextToText.from_pretrained(repo, dtype=torch.float16, device_map=DEVICE, token=HF_TOKEN)
+    model.eval()
+    rows = []
+    for i in range(0, len(TEXTS), BATCH_SIZE):
+        batch = tok(TEXTS[i:i + BATCH_SIZE], return_tensors="pt", padding=True, add_special_tokens=False).to(DEVICE)
+        if not torch.isfinite(model(**batch).logits[:, -1]).all():
+            raise RuntimeError(f"{repo}: fp16 overflow (NaN/inf). Change dtype to torch.bfloat16 and rerun.")
+        out = model.generate(**batch, max_new_tokens=MAX_NEW_TOKENS, do_sample=False, repetition_penalty=1.05,
+                             eos_token_id=EOS, pad_token_id=tok.pad_token_id)
+        for ids in out[:, batch["input_ids"].shape[1]:].tolist():
+            end = next((n for n, t in enumerate(ids) if t in EOS), None)
+            rows.append({"answer": tok.decode(ids if end is None else ids[:end], skip_special_tokens=True).strip(),
+                         "tokens": len(ids) if end is None else end, "cut_off": end is None})
+    del model
+    gc.collect()
+    torch.cuda.empty_cache()
+    return rows
+
+
+results = {}
+for name, repo in MODELS.items():
+    t0 = time.time()
+    results[name] = ask(repo)
+    print(f"{name}: {len(results[name])} answers in {time.time() - t0:.0f}s (including loading)")
+
+same = sum(a["answer"] == b["answer"] for a, b in zip(results["stock"], results["qwencyber"]))
+print(f"Identical answers: {same}/{len(PROMPTS)}")
+if same == len(PROMPTS):
+    raise RuntimeError("Both models gave identical answers: the fine-tuning is probably not in the merged model.")
+'''),
+        md("""
+## Side by side
+For each question, tick off which facts each answer gets right, and watch for confident statements that are
+**wrong**; those matter more than missing details. "Cut off" only means the answer hit the length limit.
+"""),
+        code('''
+from IPython.display import Markdown, display
+
+
+def note(r):
+    return f"{r['tokens']} tokens" + (", cut off at the limit" if r["cut_off"] else "")
+
+
+lines = [f"# Stock Qwen3.5-4B vs QwenCyber ({RUN})", "",
+         f"Greedy decoding, fp16, max {MAX_NEW_TOKENS} new tokens, same system prompt. Not graded yet.", ""]
+for i, (p, checks, s, q) in enumerate(zip(PROMPTS, CHECKS, results["stock"], results["qwencyber"]), 1):
+    lines += [f"## {i}. {p}", "", "**A good answer should:**", ""] + [f"- {c}" for c in checks]
+    lines += ["", f"### Stock ({note(s)})", "", s["answer"], "", f"### QwenCyber ({note(q)})", "", q["answer"], "", "---", ""]
+comparison = "\\n".join(lines)
+
+with open(f"{WORK}/stock_vs_qwencyber.md", "w", encoding="utf-8") as f:
+    f.write(comparison)
+with open(f"{WORK}/stock_vs_qwencyber.json", "w", encoding="utf-8") as f:
+    json.dump({"run": RUN, "models": MODELS, "system_prompt": SYSTEM_PROMPT, "max_new_tokens": MAX_NEW_TOKENS,
+               "prompts": PROMPTS, "checks": CHECKS, "results": results}, f, indent=2, ensure_ascii=False)
+display(Markdown(comparison))
+'''),
+        md("## Save the results to the private Hugging Face repo"),
+        code(ENSURE_PRIVATE_REPO + '''
+
+ensure_private_repo(REPORT_REPO)
+for name in ("stock_vs_qwencyber.md", "stock_vs_qwencyber.json"):
+    api.upload_file(path_or_fileobj=f"{WORK}/{name}", path_in_repo=f"reports/{name}", repo_id=REPORT_REPO)
+print(f"DONE. Results: https://huggingface.co/{REPORT_REPO}/blob/main/reports/stock_vs_qwencyber.md")
+print("Now stop the session (power button) to save GPU hours.")
+'''),
+    ]
+    write("kaggle_compare.ipynb", cells)
+
+
 if __name__ == "__main__":
     build_data_notebook()
     build_train_notebook()
     build_merge_notebook()
+    build_compare_notebook()
