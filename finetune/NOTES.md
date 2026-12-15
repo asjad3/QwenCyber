@@ -109,6 +109,15 @@ Source: llama.cpp `conversion/qwen.py` at build `b13267` (2026-12-14) and releas
   mmproj vision file). `finetune/Modelfile` is provided for our text-only GGUF but is **untested**;
   if Ollama refuses it, serve with `llama-server` (OpenAI-compatible) instead.
 
+## Run 1 (2026-12-15): stopped at step 1050 of 1250
+
+- About 38 s per step on a T4 (median example is ~1,690 tokens), so 2 epochs need ~14 h, over Kaggle's 12 h limit.
+  The last checkpoint on HF is step 1050 (84%). Rerunning `train_kaggle.ipynb` resumes there (~2 h left + export).
+- The merged model and the GGUF were made from that step-1050 adapter. The final eval loss was never computed.
+- Lowering `max_seq_len` to 1024 is not a fix: only 62 of the 5,000 training examples are that short.
+- Training used CyberStrike's own system prompt; the comparison uses the QwenCyber one, so some of the trained style may not show.
+- `kaggle_compare.ipynb` compares it with stock Qwen3.5-4B. Results: not run yet.
+
 ## Links checked
 
 - <https://huggingface.co/Qwen/Qwen3.5-4B>

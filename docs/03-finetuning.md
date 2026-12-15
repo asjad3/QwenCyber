@@ -14,6 +14,7 @@
 | `finetune/kaggle_prepare_data.ipynb` | Runs `prepare_cyberstrike.py` on Kaggle (CPU) and pushes train/eval/smoke JSONL to a private HF dataset |
 | `finetune/train_kaggle.ipynb` | QLoRA training: pinned installs, HF login from Kaggle Secrets, one config cell, checkpoints to HF + auto-resume, loss plot, before/after comparison, adapter push |
 | `finetune/kaggle_merge_export.ipynb` | Merges the adapter into the fp16 base, pushes it, converts to GGUF Q4_K_M with llama.cpp |
+| `finetune/kaggle_compare.ipynb` | Asks stock Qwen3.5-4B and the merged model the same 8 questions, side by side with a grading checklist (GPU, results go to `reports/` in the adapter repo) |
 | `finetune/configs/run{1,2,3}.yaml` | The three team configs (single source of truth) |
 | `finetune/build_notebooks.py` | Regenerates the notebooks from the configs + data script. Run after editing either |
 | `finetune/check_pipeline_cpu.py` | Laptop dry run of the training + merge logic with a tiny random Qwen3.5 |
@@ -25,7 +26,7 @@
 2. Create a Hugging Face token with **Write** access. In the notebook: Add-ons → Secrets → add `HF_TOKEN` and attach it.
 3. Session options: Accelerator **GPU T4 x2** (the notebook uses one), **Internet ON**.
 4. Order: `kaggle_prepare_data.ipynb` (CPU is fine) → `train_kaggle.ipynb` with `SMOKE_TEST = True` (**Run All**, ~10–15 min)
-   → `SMOKE_TEST = False` and **Save Version → Save & Run All (Commit)** (background, ~1.5–2.5 h).
+   → `SMOKE_TEST = False` and **Save Version → Save & Run All (Commit)** (background; run 1 ran at ~38 s/step, so 1,250 steps need ~14 h: more than one 12 h session).
 5. If a session dies, run the training notebook again: it resumes from `last-checkpoint/` in the HF repo.
 
 ## Environment
