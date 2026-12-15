@@ -1,0 +1,38 @@
+.venv/
+__pycache__/
+.DS_Store
+
+# sweep data and derived files
+runs/
+stats/
+captures/
+logs/
+explorer/cache/connections.sqlite
+
+# third-party material
+source/
+tawny-owl/
+ref/
+scripts/mirror.log
+explorer/cache/agent/
+*.zip
+explorer/names.json
+explorer/*.local.md
+
+# per-machine pod settings
+sweep/pod_template.json
+
+# rebuilt on first use
+explorer/cache/head_profiles.json
+
+# experiment scripts
+scripts/
+
+# R / J++ lens release (downloaded)
+explorer/cache/rjpp/
+explorer/cache/jlens/
+explorer/cache/ffw/
+explorer/cache/slens/
+
+# standing model edits (per machine)
+explorer/edits.json
