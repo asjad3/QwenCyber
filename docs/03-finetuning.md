@@ -15,6 +15,7 @@
 | `finetune/train_kaggle.ipynb` | QLoRA training: pinned installs, HF login from Kaggle Secrets, one config cell, checkpoints to HF + auto-resume, loss plot, before/after comparison, adapter push |
 | `finetune/kaggle_merge_export.ipynb` | Merges the adapter into the fp16 base, pushes it, converts to GGUF Q4_K_M with llama.cpp |
 | `finetune/kaggle_compare.ipynb` | Asks stock Qwen3.5-4B and the merged model the same 8 questions, side by side with a grading checklist (GPU, results go to `reports/` in the adapter repo) |
+| `finetune/kaggle_benchmark.ipynb` | Runs `eval/run_eval.py` on stock and merged models (one per T4) and pushes `reports/benchmark.md` to the adapter repo |
 | `finetune/configs/run{1,2,3}.yaml` | The three team configs (single source of truth) |
 | `finetune/build_notebooks.py` | Regenerates the notebooks from the configs + data script. Run after editing either |
 | `finetune/check_pipeline_cpu.py` | Laptop dry run of the training + merge logic with a tiny random Qwen3.5 |

@@ -116,7 +116,9 @@ Source: llama.cpp `conversion/qwen.py` at build `b13267` (2026-12-14) and releas
 - The merged model and the GGUF were made from that step-1050 adapter. The final eval loss was never computed.
 - Lowering `max_seq_len` to 1024 is not a fix: only 62 of the 5,000 training examples are that short.
 - Training used CyberStrike's own system prompt; the comparison uses the QwenCyber one, so some of the trained style may not show.
-- `kaggle_compare.ipynb` compares it with stock Qwen3.5-4B. Results: not run yet.
+- `kaggle_compare.ipynb` (8 questions, graded by hand): more direct and 0/8 refusals (stock 1/8), but not more accurate.
+  It got stuck repeating lines in 2/8 answers (stock 0/8) and invented some facts. Too small to be a benchmark.
+- `kaggle_benchmark.ipynb`: not run yet.
 
 ## Links checked
 

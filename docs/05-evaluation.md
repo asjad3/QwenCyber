@@ -24,6 +24,12 @@
 4. **Output quality / safety-of-use**
    - Manual review of 20–30 samples for coherence and for whether answers are appropriately scoped (e.g. includes remediation, assumes authorization).
 
+## First version (2026-12-15)
+
+`eval/run_eval.py` (run on Kaggle through `finetune/kaggle_benchmark.ipynb`) covers: CyberMetric-500 for security knowledge,
+MMLU (570 questions) and GSM8K (150) samples for regression, refusal and repetition rates on 48 held-out questions, and loss on
+150 held-out answers. Each difference gets a significance test. Still to do: the LLM judge, agent engagements and the abliterated model.
+
 ## Harness
 
 - `eval/run_eval.py`: loads a model (via the OpenAI-compatible server), runs each suite, writes `eval/results/<tag>-<suite>.json`.
