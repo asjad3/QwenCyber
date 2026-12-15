@@ -917,7 +917,7 @@ del m
 - The vision encoder is skipped (that would be a separate `--mmproj` file); v1 is text-only.
 """),
         code('''
-import glob, subprocess, sys
+import glob, shutil, subprocess, sys
 
 def run(cmd, **kw):
     print("$", " ".join(cmd))
@@ -929,6 +929,7 @@ if MAKE_GGUF:
     run([sys.executable, "-m", "pip", "install", "-q", f"{WORK}/llama.cpp/gguf-py", "sentencepiece", "protobuf"])
     f16 = f"{WORK}/qwencyber-4b-f16.gguf"
     run([sys.executable, f"{WORK}/llama.cpp/convert_hf_to_gguf.py", MERGED_DIR, "--outtype", "f16", "--no-mtp", "--outfile", f16])
+    shutil.rmtree(MERGED_DIR)  # already on HF; /kaggle/working holds only ~20 GB
 
     tarball = f"llama-{LLAMA_CPP_TAG}-bin-ubuntu-x64.tar.gz"
     run(["wget", "-q", f"https://github.com/ggml-org/llama.cpp/releases/download/{LLAMA_CPP_TAG}/{tarball}", "-O", f"{WORK}/{tarball}"])
@@ -938,6 +939,7 @@ if MAKE_GGUF:
     cli = glob.glob(f"{WORK}/llama-bin/**/llama-completion", recursive=True) or glob.glob(f"{WORK}/llama-bin/**/llama-cli", recursive=True)
     q = f"{WORK}/qwencyber-4b-{GGUF_QUANT}.gguf"
     run([quantize, f16, q, GGUF_QUANT])
+    os.remove(f16)
     print(f"{q}: {os.path.getsize(q) / 1e9:.2f} GB")
 '''),
         md("## Test the GGUF and push it"),
