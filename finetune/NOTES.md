@@ -118,7 +118,10 @@ Source: llama.cpp `conversion/qwen.py` at build `b13267` (2026-12-14) and releas
 - Training used CyberStrike's own system prompt; the comparison uses the QwenCyber one, so some of the trained style may not show.
 - `kaggle_compare.ipynb` (8 questions, graded by hand): more direct and 0/8 refusals (stock 1/8), but not more accurate.
   It got stuck repeating lines in 2/8 answers (stock 0/8) and invented some facts. Too small to be a benchmark.
-- `kaggle_benchmark.ipynb`: not run yet.
+- `kaggle_benchmark.ipynb` (`eval/results/run1-benchmark.md`): security knowledge unchanged (CyberMetric 88.4% vs 88.4%), MMLU
+  73.0% vs 72.3% and GSM8K 89.3% vs 92.7% (neither significant). Refusals on held-out offensive questions 0% vs 95.8%.
+  Against the v1 bar: refusals pass, MMLU passes, GSM8K is 3.3 points down (bar: 3; not significant), and there is no
+  security-knowledge gain. So run 1 changed behaviour and style, not measured knowledge.
 
 ## Links checked
 
