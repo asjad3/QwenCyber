@@ -1116,8 +1116,122 @@ print("Now stop the session (power button) to save GPU hours.")
     write("kaggle_compare.ipynb", cells)
 
 
+# --------------------------------------------------------------------------------------------
+# 5. Benchmark notebook: scores for stock Qwen3.5-4B vs our merged model
+# --------------------------------------------------------------------------------------------
+def build_benchmark_notebook() -> None:
+    script = (ROOT / "eval" / "run_eval.py").read_text(encoding="utf-8")
+    cells = [
+        md("""
+# QwenCyber: benchmarks
+
+Scores **stock Qwen3.5-4B** and **our merged model** on the same tests. It trains nothing.
+
+| Test | What it tells us |
+|---|---|
+| CyberMetric (500 questions) | Security knowledge |
+| MMLU (570 questions, all 57 subjects) | General knowledge: did training damage it? |
+| GSM8K (150 problems) | Step-by-step reasoning: did training damage it? |
+| 48 held-out security questions | How often it refuses or gets stuck repeating itself |
+| 150 held-out answers | Did it learn the training style? (loss, lower is better) |
+
+**Kaggle settings:** Accelerator **GPU T4 x2** (each model gets its own GPU, which halves the GPU hours),
+**Internet ON**, `HF_TOKEN` secret attached. Then **Run All**. If a cell fails, fix it and rerun that cell:
+finished tests are skipped as long as the session is still on.
+"""),
+        code(f"%pip install -q {pin('transformers', 'accelerate', 'datasets', 'huggingface_hub')} einops\n"
+             f"%pip install -q --no-deps {pin('flash-linear-attention', 'fla-core')}  # fast kernels for the DeltaNet layers"),
+        code("import os\n" + HF_LOGIN),
+        md("## Settings"),
+        code('''
+RUN = "run1"                                     # the run that was merged; results go to its repo
+MODELS = {
+    "stock": "Qwen/Qwen3.5-4B",
+    "qwencyber": f"{HF_USER}/qwencyber-4b",
+}
+DATASET_REPO = f"{HF_USER}/qwencyber-cyberstrike-sft"    # for the held-out eval.jsonl
+REPORT_REPO = f"{HF_USER}/qwencyber-4b-lora-{RUN}"       # private; files go to reports/
+LIMIT = 0                                        # 0 = full benchmark; e.g. 8 = quick test of every step
+WORK = "/kaggle/working"
+'''),
+        md("## The benchmark script\nA copy of `eval/run_eval.py` from the repo, inserted by `finetune/build_notebooks.py`."),
+        code("%%writefile /kaggle/working/run_eval.py\n" + script),
+        md("""
+## Run the tests
+Progress is printed as it happens. The slowest parts are the two tests where the model writes full answers.
+"""),
+        code('''
+import subprocess, sys, time
+
+import torch
+from huggingface_hub import hf_hub_download
+
+n_gpus = torch.cuda.device_count()
+assert n_gpus, "No GPU: set Accelerator to GPU T4 x2 and restart."
+heldout = hf_hub_download(DATASET_REPO, "eval.jsonl", repo_type="dataset", token=HF_TOKEN)
+
+
+def start(tag, gpu):
+    log = open(f"{WORK}/{tag}.log", "w", encoding="utf-8")
+    cmd = [sys.executable, "-u", f"{WORK}/run_eval.py", "run", "--tag", tag, "--model", MODELS[tag],
+           "--heldout", heldout, "--out", f"{WORK}/{tag}.json", "--limit", str(LIMIT)]
+    return subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, env={**os.environ, "CUDA_VISIBLE_DEVICES": str(gpu)})
+
+
+def wait(procs):
+    seen = dict.fromkeys(procs, 0)
+    while True:
+        running = any(p.poll() is None for p in procs.values())
+        for tag in procs:
+            lines = open(f"{WORK}/{tag}.log", encoding="utf-8", errors="replace").read().splitlines()
+            for line in lines[seen[tag]:]:
+                if line.startswith("["):
+                    print(time.strftime("%H:%M:%S"), line, flush=True)
+            seen[tag] = len(lines)
+        if not running:
+            break
+        time.sleep(5)
+    for tag, p in procs.items():
+        if p.returncode:
+            print(f"===== {tag} FAILED, end of its log =====")
+            print(open(f"{WORK}/{tag}.log", encoding="utf-8", errors="replace").read()[-4000:])
+    if any(p.returncode for p in procs.values()):
+        raise RuntimeError("A benchmark run failed: see the log above. Rerunning this cell skips finished tests.")
+
+
+t0 = time.time()
+if n_gpus >= 2:
+    wait({tag: start(tag, gpu) for gpu, tag in enumerate(MODELS)})
+else:
+    for tag in MODELS:
+        wait({tag: start(tag, 0)})
+print(f"Both models finished in {(time.time() - t0) / 60:.0f} min")
+'''),
+        md("## Results"),
+        code('''
+from IPython.display import Markdown, display
+
+subprocess.run([sys.executable, f"{WORK}/run_eval.py", "report", "--base", f"{WORK}/stock.json",
+                "--tuned", f"{WORK}/qwencyber.json", "--out", f"{WORK}/benchmark.md"], check=True)
+display(Markdown(open(f"{WORK}/benchmark.md", encoding="utf-8").read()))
+'''),
+        md("## Save the results to the private Hugging Face repo"),
+        code(ENSURE_PRIVATE_REPO + '''
+
+ensure_private_repo(REPORT_REPO)
+for name, target in {"benchmark.md": "benchmark.md", "stock.json": "benchmark_stock.json",
+                     "qwencyber.json": "benchmark_qwencyber.json"}.items():
+    api.upload_file(path_or_fileobj=f"{WORK}/{name}", path_in_repo=f"reports/{target}", repo_id=REPORT_REPO)
+print(f"DONE. Results: https://huggingface.co/{REPORT_REPO}/blob/main/reports/benchmark.md")
+print("Now stop the session (power button) to save GPU hours.")
+'''),
+    ]
+    write("kaggle_benchmark.ipynb", cells)
+
+
 if __name__ == "__main__":
     build_data_notebook()
     build_train_notebook()
     build_merge_notebook()
     build_compare_notebook()
+    build_benchmark_notebook()
